@@ -4,10 +4,9 @@ import { GuestOnly, RequireRole } from "./auth/guards";
 import { RoleLayout } from "./layouts/RoleLayout";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
+import { AdminHome, AdminKycPack } from "./pages/AdminKycPages";
+import { AdminAudit } from "./pages/AdminAuditPage";
 import {
-  AdminAudit,
-  AdminHome,
-  AdminKycPack,
   AgencyHome,
   CaregiverHome,
   CaregiverKyc,

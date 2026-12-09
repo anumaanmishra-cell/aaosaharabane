@@ -671,14 +671,15 @@ public class CareService
         cg.KycStatus = req.Status;
         cg.KycReason = req.Status == KycStatus.Failed ? req.Reason!.Trim() : null;
         await _db.SaveChangesAsync(ct);
+        await AuditAsync(req.Status == KycStatus.Passed ? "kyc.pass" : "kyc.fail", null, ct);
     }
 
-    public async Task<List<object>> KycQueueAsync(CancellationToken ct)
+    public async Task<List<AdminKycQueueDto>> KycQueueAsync(CancellationToken ct)
     {
         RequireAdmin();
         return await _db.Caregivers.Include(c => c.User)
             .Where(c => c.AgencyId == null && c.KycStatus == KycStatus.Pending && c.Documents.Any())
-            .Select(c => (object)new { c.Id, c.User.FullName, c.Phone, c.City, c.Kind })
+            .Select(c => new AdminKycQueueDto(c.Id, c.User.FullName, c.Phone, c.City, c.Kind, c.Documents.Count()))
             .ToListAsync(ct);
     }
 
@@ -686,7 +687,7 @@ public class CareService
     {
         var cg = await RequireCaregiverAsync(ct);
         var docs = await _db.KycDocuments.Where(d => d.CaregiverId == cg.Id).OrderByDescending(d => d.Id)
-            .Select(d => new KycDocDto(d.Id, d.Kind, d.Label)).ToListAsync(ct);
+            .Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType)).ToListAsync(ct);
         return new MyKycDto(cg.Id, cg.KycStatus, cg.KycReason, cg.AgencyId != null, docs);
     }
 
@@ -694,13 +695,19 @@ public class CareService
     {
         RequireAdmin();
         var cg = await _db.Caregivers.Include(c => c.User).Include(c => c.Documents)
+            .Include(c => c.Country).Include(c => c.State).Include(c => c.District)
             .FirstOrDefaultAsync(c => c.Id == caregiverId && c.AgencyId == null, ct)
             ?? throw new AppException("Not found.", 404);
-        var docs = cg.Documents.OrderByDescending(d => d.Id).Select(d => new KycDocDto(d.Id, d.Kind, d.Label)).ToList();
-        return new AdminKycPackDto(cg.Id, cg.User.FullName, cg.Phone, cg.City, cg.Kind, cg.KycStatus, cg.KycReason, docs);
+        var docs = cg.Documents.OrderByDescending(d => d.Id).Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType)).ToList();
+        return new AdminKycPackDto(
+            cg.Id, cg.User.FullName, cg.Phone, cg.City, cg.Kind, cg.Years, cg.Languages, cg.Gender,
+            cg.HourlyRate, cg.LiveInDayRate, cg.LiveInOk, cg.Pan, cg.Aadhaar,
+            cg.Pincode, cg.HouseNumber, cg.Line1, cg.Line2, cg.Nearby,
+            cg.Country?.Name, cg.State?.Name, cg.District?.Name,
+            cg.KycStatus, cg.KycReason, docs);
     }
 
-    public async Task<(Stream Content, string ContentType)> OpenKycDocumentAsync(int id, CancellationToken ct)
+    public async Task<(Stream Content, string ContentType, string FileName)> OpenKycDocumentAsync(int id, CancellationToken ct)
     {
         var row = await _db.KycDocuments.Include(d => d.Caregiver).FirstOrDefaultAsync(d => d.Id == id, ct)
             ?? throw new AppException("Document not found.", 404);
@@ -711,7 +718,15 @@ public class CareService
         }
         if (string.IsNullOrEmpty(row.BlobKey)) throw new AppException("Photo file is missing.", 404);
         var file = await _photos.OpenAsync(row.BlobKey, ct) ?? throw new AppException("Photo file is missing.", 404);
-        return file;
+        var ext = file.ContentType switch
+        {
+            "image/png" => ".png",
+            "image/webp" => ".webp",
+            _ => ".jpg"
+        };
+        var label = string.IsNullOrWhiteSpace(row.Label) ? row.Kind : row.Label;
+        var safe = string.Join("_", label.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries));
+        return (file.Content, file.ContentType, $"{safe}{ext}");
     }
 
     public async Task DisableAsync(string userId, bool active, CancellationToken ct)
@@ -725,8 +740,21 @@ public class CareService
     public async Task<List<AuditDto>> AuditListAsync(CancellationToken ct)
     {
         RequireAdmin();
-        return await _db.AuditEvents.OrderByDescending(a => a.At).Take(200)
-            .Select(a => new AuditDto(a.Id, a.UserId, a.ElderId, a.Action, a.At)).ToListAsync(ct);
+        var rows = await _db.AuditEvents.AsNoTracking().OrderByDescending(a => a.At).Take(200).ToListAsync(ct);
+        var userIds = rows.Select(r => r.UserId).Where(id => !string.IsNullOrEmpty(id)).Distinct().ToList();
+        var elderIds = rows.Where(r => r.ElderId != null).Select(r => r.ElderId!.Value).Distinct().ToList();
+        var names = await _users.Users.AsNoTracking().Where(u => userIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+        var elders = await _db.Elders.AsNoTracking().Where(e => elderIds.Contains(e.Id))
+            .ToDictionaryAsync(e => e.Id, e => e.FullName, ct);
+        return rows.Select(a => new AuditDto(
+            a.Id,
+            a.UserId,
+            names.GetValueOrDefault(a.UserId) ?? "Unknown",
+            a.ElderId,
+            a.ElderId is int eid ? elders.GetValueOrDefault(eid) : null,
+            a.Action,
+            a.At)).ToList();
     }
 
     public async Task<object> ExportAsync(CancellationToken ct)

@@ -270,7 +270,7 @@ public class SevaControllers(CareService care, IConfiguration config) : Controll
 
     [HttpGet("admin/kyc")]
     [Authorize(Roles = AppRoles.PlatformAdmin)]
-    public async Task<IActionResult> KycQueue(CancellationToken ct) => Ok(await care.KycQueueAsync(ct));
+    public async Task<ActionResult<List<AdminKycQueueDto>>> KycQueue(CancellationToken ct) => Ok(await care.KycQueueAsync(ct));
 
     [HttpGet("admin/kyc/{caregiverId:int}")]
     [Authorize(Roles = AppRoles.PlatformAdmin)]
@@ -301,9 +301,11 @@ public class SevaControllers(CareService care, IConfiguration config) : Controll
 
     [HttpGet("kyc-docs/{id:int}")]
     [Authorize]
-    public async Task<IActionResult> KycDoc(int id, CancellationToken ct)
+    public async Task<IActionResult> KycDoc(int id, [FromQuery] bool download, CancellationToken ct)
     {
-        var (content, type) = await care.OpenKycDocumentAsync(id, ct);
+        var (content, type, fileName) = await care.OpenKycDocumentAsync(id, ct);
+        if (download)
+            return File(content, type, fileName);
         return File(content, type);
     }
 

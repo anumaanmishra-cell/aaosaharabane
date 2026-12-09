@@ -133,6 +133,7 @@ export interface KycDocDto {
   id: number;
   kind: string;
   label: string;
+  contentType?: string | null;
 }
 
 export interface MyKycDto {
@@ -143,15 +144,50 @@ export interface MyKycDto {
   documents: KycDocDto[];
 }
 
+export interface AdminKycQueueDto {
+  id: number;
+  fullName: string;
+  phone: string;
+  city: string;
+  kind: number;
+  documentCount: number;
+}
+
 export interface AdminKycPackDto {
   id: number;
   fullName: string;
   phone: string;
   city: string;
   kind: number;
+  years: number;
+  languages: string;
+  gender?: string | null;
+  hourlyRate: number;
+  liveInDayRate: number;
+  liveInOk: boolean;
+  pan?: string | null;
+  aadhaar?: string | null;
+  pincode?: string | null;
+  houseNumber?: string | null;
+  line1?: string | null;
+  line2?: string | null;
+  nearby?: string | null;
+  country?: string | null;
+  state?: string | null;
+  district?: string | null;
   status: number;
   reason?: string | null;
   documents: KycDocDto[];
+}
+
+export interface AuditDto {
+  id: number;
+  userId: string;
+  userName: string;
+  elderId?: number | null;
+  elderName?: string | null;
+  action: string;
+  at: string;
 }
 
 export const kycStatus = ["Pending", "Passed", "Failed"];

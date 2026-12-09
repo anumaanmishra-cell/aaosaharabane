@@ -5,7 +5,6 @@ import { useAuth } from "../auth/AuthContext";
 import { useT } from "../i18n";
 import type {
   AdlDto,
-  AdminKycPackDto,
   CareLogDto,
   CareRequestDto,
   DirectoryAgencyDto,
@@ -863,102 +862,6 @@ export function HospitalHome() {
       <ul className="text-sm">
         {visits.map((v) => (
           <li key={v.id}>Visit {v.id} · status {v.status}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-export function AdminHome() {
-  const [queue, setQueue] = useState<{ id: number; fullName: string; phone: string; city: string }[]>([]);
-  useEffect(() => {
-    api.get("/admin/kyc").then((r) => setQueue(r.data));
-  }, []);
-  return (
-    <div>
-      <h2 className="mb-4 text-xl font-semibold">KYC</h2>
-      <ul className="space-y-2">
-        {queue.map((q) => (
-          <li key={q.id} className="rounded-lg bg-white p-3 shadow-sm">
-            <Link className="text-brand-700" to={`/admin/kyc/${q.id}`}>
-              {q.fullName} · {q.phone}
-            </Link>
-          </li>
-        ))}
-      </ul>
-      {queue.length === 0 && <p className="text-sm text-slate-500">No independent packs waiting.</p>}
-      <Link className="mt-4 inline-block text-sm text-brand-700" to="/admin/audit">
-        Audit log
-      </Link>
-    </div>
-  );
-}
-
-export function AdminKycPack() {
-  const { id } = useParams();
-  const [pack, setPack] = useState<AdminKycPackDto | null>(null);
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
-  function load() {
-    if (!id) return;
-    api.get<AdminKycPackDto>(`/admin/kyc/${id}`).then((r) => setPack(r.data)).catch((e) => setError(e.message));
-  }
-  useEffect(() => {
-    load();
-  }, [id]);
-  async function decide(status: number) {
-    if (!id) return;
-    setError("");
-    try {
-      await api.post(`/admin/kyc/${id}`, { status, reason: status === 2 ? reason : undefined });
-      load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed");
-    }
-  }
-  if (!pack) return <Err error={error} />;
-  return (
-    <div>
-      <Link className="mb-3 inline-block text-sm text-brand-700" to="/admin">
-        ← Queue
-      </Link>
-      <h2 className="mb-2 text-xl font-semibold">{pack.fullName}</h2>
-      <p className="mb-4 text-sm text-slate-600">
-        {pack.phone} · {pack.city} · {caregiverKind[pack.kind]} · {kycStatus[pack.status]}
-      </p>
-      <Err error={error} />
-      <div className="mb-4 flex flex-wrap gap-3">
-        {pack.documents.map((d) => (
-          <div key={d.id}>
-            <p className="text-xs text-slate-500">{d.label}</p>
-            <PhotoThumb id={d.id} kind={d.kind} path="kyc-docs" />
-          </div>
-        ))}
-      </div>
-      <input className="mb-2 w-full rounded-lg border px-3 py-2" placeholder="Fail reason" value={reason} onChange={(e) => setReason(e.target.value)} />
-      <button className="rounded-lg bg-brand-600 px-4 py-2 text-white" onClick={() => decide(1)}>
-        Pass
-      </button>
-      <button className="ml-2 rounded-lg bg-red-600 px-4 py-2 text-white" onClick={() => decide(2)}>
-        Fail
-      </button>
-    </div>
-  );
-}
-
-export function AdminAudit() {
-  const [rows, setRows] = useState<{ id: number; action: string; at: string; elderId?: number }[]>([]);
-  useEffect(() => {
-    api.get("/admin/audit").then((r) => setRows(r.data));
-  }, []);
-  return (
-    <div>
-      <h2 className="mb-4 text-xl font-semibold">Audit</h2>
-      <ul className="text-sm">
-        {rows.map((r) => (
-          <li key={r.id}>
-            {r.at} · {r.action} · elder {r.elderId}
-          </li>
         ))}
       </ul>
     </div>

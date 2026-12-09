@@ -18,9 +18,34 @@ public record RegisterHospitalRequest(string FullName, string Phone, string Pass
 public record RegisterElderRequest(string FullName, string Phone, string Password, AddressInput Address, string Aadhaar);
 
 public record KycDecisionRequest(KycStatus Status, string? Reason);
-public record KycDocDto(int Id, string Kind, string Label);
+public record KycDocDto(int Id, string Kind, string Label, string? ContentType);
 public record MyKycDto(int CaregiverId, KycStatus Status, string? Reason, bool AgencyHandles, List<KycDocDto> Documents);
-public record AdminKycPackDto(int Id, string FullName, string Phone, string City, CaregiverKind Kind, KycStatus Status, string? Reason, List<KycDocDto> Documents);
+public record AdminKycQueueDto(int Id, string FullName, string Phone, string City, CaregiverKind Kind, int DocumentCount);
+public record AdminKycPackDto(
+    int Id,
+    string FullName,
+    string Phone,
+    string City,
+    CaregiverKind Kind,
+    int Years,
+    string Languages,
+    string? Gender,
+    decimal HourlyRate,
+    decimal LiveInDayRate,
+    bool LiveInOk,
+    string? Pan,
+    string? Aadhaar,
+    string? Pincode,
+    string? HouseNumber,
+    string? Line1,
+    string? Line2,
+    string? Nearby,
+    string? Country,
+    string? State,
+    string? District,
+    KycStatus Status,
+    string? Reason,
+    List<KycDocDto> Documents);
 public record DisableUserRequest(string UserId, bool IsActive);
 
 public record DirectoryCaregiverDto(int Id, string FullName, string City, CaregiverKind Kind, string Languages, string? Gender, decimal HourlyRate, decimal LiveInDayRate, bool LiveInOk, double? Rating, int? AgencyId, string? AgencyName);
@@ -49,7 +74,7 @@ public record HospitalPacketDto(string Diagnosis, string Meds, DateTime? FollowU
 public record BranchDto(int Id, string Name, string City);
 public record StaffDto(int Id, string FullName, CaregiverKind Kind, KycStatus KycStatus);
 public record OccupancyDto(int HoursRostered, int HoursBilled);
-public record AuditDto(int Id, string UserId, int? ElderId, string Action, DateTime At);
+public record AuditDto(int Id, string UserId, string UserName, int? ElderId, string? ElderName, string Action, DateTime At);
 public record RatingDto(int Stars, string? Comment);
 public record SosDto(int ElderId, bool Ok);
 

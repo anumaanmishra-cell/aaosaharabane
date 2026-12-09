@@ -22,10 +22,6 @@ npm run dev
 
 ## Demo logins
 
-- Family: family@sevasetu.local / Family@12345
-- Nurse: nurse@sevasetu.local / Caregiver@12345
-- Agency: agency@sevasetu.local / Agency@12345
-- Hospital: hospital@sevasetu.local / Hospital@12345
-- Admin: admin@sevasetu.local / Admin@12345
+Seed accounts (email and password) are in [DEMO_LOGINS.md](DEMO_LOGINS.md). They are not shown on the login page.
 
 Cash/UPI is recorded, not collected. WhatsApp Cloud API is skipped when tokens are empty.

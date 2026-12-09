@@ -52,7 +52,7 @@ export function RoleLayout({ title, links }: { title: string; links: { to: strin
           {t("logout")}
         </button>
       </aside>
-      <main className="mx-auto max-w-5xl p-4">
+      <main className="mx-auto max-w-6xl p-4">
         <Outlet />
       </main>
       <nav className="fixed inset-x-0 bottom-0 flex border-t bg-white md:hidden">
