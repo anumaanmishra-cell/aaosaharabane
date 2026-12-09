@@ -129,6 +129,32 @@ export interface InvoiceDto {
   isCommission: boolean;
 }
 
+export interface KycDocDto {
+  id: number;
+  kind: string;
+  label: string;
+}
+
+export interface MyKycDto {
+  caregiverId: number;
+  status: number;
+  reason?: string | null;
+  agencyHandles: boolean;
+  documents: KycDocDto[];
+}
+
+export interface AdminKycPackDto {
+  id: number;
+  fullName: string;
+  phone: string;
+  city: string;
+  kind: number;
+  status: number;
+  reason?: string | null;
+  documents: KycDocDto[];
+}
+
+export const kycStatus = ["Pending", "Passed", "Failed"];
 export const requestStatus = ["Open", "Accepted", "Declined", "Cancelled", "Booked"];
 export const caregiverKind = ["Nurse", "Attendant", "Ayah", "Physio"];
 export const visitStatus = ["Scheduled", "Checked in", "Checked out", "No-show", "Cancelled"];

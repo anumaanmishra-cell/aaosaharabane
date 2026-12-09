@@ -113,8 +113,9 @@
       <ol>
         <li><strong>Shifts</strong> lists your slots. Open episode to write the log and check in.</li>
         <li><strong>Block leave</strong> marks a calendar block so instant book will skip that window.</li>
-        <li><strong>ID photo</strong> and <strong>GST</strong> sit on this login. GST on means later invoices can be tax invoices without SQL edits.</li>
-        <li><strong>Jobs</strong> is the request inbox. Accept or Decline. KYC must be Passed before you can accept work.</li>
+        <li><strong>KYC</strong> is for independent caregivers: Aadhaar photo, face photo, optional PAN and nursing certificate. Admin Pass opens Find and Jobs. Fail shows a reason; upload again to go back to Pending. Agency staff see “Your agency handles KYC” and keep Jobs.</li>
+        <li><strong>GST</strong> sits on this login. GST on means later invoices can be tax invoices without SQL edits.</li>
+        <li><strong>Jobs</strong> is the request inbox. Independent caregivers see it only after KYC Passed. Accept or Decline.</li>
       </ol>
     </section>
 
@@ -139,7 +140,8 @@
     <section>
       <h2>Admin — KYC and Audit <span class="hi">एडमिन</span></h2>
       <ol>
-        <li><strong>Pass</strong> puts the caregiver on Find. <strong>Fail</strong> keeps them hidden and stores a reason.</li>
+        <li>The queue lists independent caregivers who uploaded at least one KYC photo. Open a name to see the pack.</li>
+        <li><strong>Pass</strong> puts them on Find and unlocks Jobs. <strong>Fail</strong> needs a reason; they can upload again.</li>
         <li><strong>Audit</strong> lists who opened an elder chart (episode.open) and similar actions.</li>
       </ol>
     </section>

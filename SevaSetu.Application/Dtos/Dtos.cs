@@ -5,12 +5,22 @@ public record LoginByPhoneRequest(string Phone, string Password);
 public record RefreshRequest(string RefreshToken);
 public record AuthResponse(string AccessToken, string RefreshToken, string Role, string FullName, string Email);
 
-public record RegisterFamilyRequest(string FullName, string Phone, string Password, string? City);
-public record RegisterCaregiverRequest(string FullName, string Phone, string Password, string City, CaregiverKind Kind, int Years, string? Languages, string? Gender, decimal HourlyRate, bool LiveInOk);
-public record RegisterAgencyRequest(string FullName, string Phone, string Password, string AgencyName, string City);
-public record RegisterHospitalRequest(string FullName, string Phone, string Password, string HospitalName, string City);
+public record AddressInput(int CountryId, int StateId, int DistrictId, string City, string Pincode, string HouseNumber, string Line1, string? Line2, string? Nearby);
+public record RegisterRoleDto(int Id, string Code, string DisplayName);
+public record GeoCountryDto(int Id, string Name, string Iso2);
+public record GeoStateDto(int Id, string Name, string Code, int CountryId);
+public record GeoDistrictDto(int Id, string Name, int StateId);
+
+public record RegisterFamilyRequest(string FullName, string Phone, string Password, AddressInput Address);
+public record RegisterCaregiverRequest(string FullName, string Phone, string Password, AddressInput Address, string Pan, string Aadhaar, CaregiverKind Kind, int Years, string? Languages, string? Gender, decimal HourlyRate, bool LiveInOk);
+public record RegisterAgencyRequest(string FullName, string Phone, string Password, string AgencyName, string LegalName, AddressInput Address, string Pan, string Gstin, string SignerAadhaar);
+public record RegisterHospitalRequest(string FullName, string Phone, string Password, string HospitalName, string LegalName, AddressInput Address, string Pan, string Gstin, string SignerAadhaar);
+public record RegisterElderRequest(string FullName, string Phone, string Password, AddressInput Address, string Aadhaar);
 
 public record KycDecisionRequest(KycStatus Status, string? Reason);
+public record KycDocDto(int Id, string Kind, string Label);
+public record MyKycDto(int CaregiverId, KycStatus Status, string? Reason, bool AgencyHandles, List<KycDocDto> Documents);
+public record AdminKycPackDto(int Id, string FullName, string Phone, string City, CaregiverKind Kind, KycStatus Status, string? Reason, List<KycDocDto> Documents);
 public record DisableUserRequest(string UserId, bool IsActive);
 
 public record DirectoryCaregiverDto(int Id, string FullName, string City, CaregiverKind Kind, string Languages, string? Gender, decimal HourlyRate, decimal LiveInDayRate, bool LiveInOk, double? Rating, int? AgencyId, string? AgencyName);

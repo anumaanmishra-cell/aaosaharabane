@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,6 +21,9 @@ public static class DbSeeder
             if (!await roles.RoleExistsAsync(role))
                 await roles.CreateAsync(new IdentityRole(role));
         }
+
+        await SeedRegisterRolesAsync(db);
+        await SeedIndiaGeoAsync(db);
 
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
 
@@ -137,5 +142,92 @@ public static class DbSeeder
             db.Shifts.Add(new Shift { EpisodeId = liveEpisode.Id, CaregiverId = att1.Id, SlotStart = start, SlotEnd = start.AddHours(8) });
             await db.SaveChangesAsync();
         }
+    }
+
+    private static async Task SeedRegisterRolesAsync(AppDbContext db)
+    {
+        var wanted = new (string Code, string Name, int Order)[]
+        {
+            ("caregiver", "Independent caregiver", 1),
+            ("hospital", "Hospital", 2),
+            ("agency", "Agency", 3),
+            ("family", "Family", 4),
+            ("elder", "Elder", 5)
+        };
+        var existing = await db.RegisterRoles.Select(r => r.Code).ToListAsync();
+        foreach (var row in wanted.Where(w => !existing.Contains(w.Code)))
+            db.RegisterRoles.Add(new RegisterRole { Code = row.Code, DisplayName = row.Name, SortOrder = row.Order, IsActive = true });
+        if (db.ChangeTracker.HasChanges())
+            await db.SaveChangesAsync();
+    }
+
+    private static async Task SeedIndiaGeoAsync(AppDbContext db)
+    {
+        var india = await db.Countries.FirstOrDefaultAsync(c => c.Iso2 == "IN");
+        if (india is null)
+        {
+            india = new Country { Name = "India", Iso2 = "IN" };
+            db.Countries.Add(india);
+            await db.SaveChangesAsync();
+        }
+
+        using var stream = Assembly.GetExecutingAssembly()
+            .GetManifestResourceStream("SevaSetu.Infrastructure.Data.india-states-districts.json")
+            ?? throw new InvalidOperationException("India geo seed file is missing.");
+        var pack = await JsonSerializer.DeserializeAsync<IndiaGeoFile>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+            ?? throw new InvalidOperationException("India geo seed file is empty.");
+
+        var existingStates = await db.States.Where(s => s.CountryId == india.Id).ToListAsync();
+        foreach (var row in pack.States)
+        {
+            var name = row.State.Trim();
+            var state = existingStates.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (state is null)
+            {
+                state = new State { CountryId = india.Id, Name = name, Code = StateCode(name) };
+                db.States.Add(state);
+                await db.SaveChangesAsync();
+                existingStates.Add(state);
+            }
+            var have = await db.Districts.Where(d => d.StateId == state.Id).Select(d => d.Name).ToListAsync();
+            foreach (var districtName in row.Districts.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var trimmed = districtName.Trim();
+                if (have.Any(h => h.Equals(trimmed, StringComparison.OrdinalIgnoreCase))) continue;
+                db.Districts.Add(new District { StateId = state.Id, Name = trimmed });
+                have.Add(trimmed);
+            }
+        }
+        if (db.ChangeTracker.HasChanges())
+            await db.SaveChangesAsync();
+    }
+
+    private static string StateCode(string name) =>
+        Codes.TryGetValue(name.Trim(), out var code) ? code : name.Replace(" ", "")[..Math.Min(3, name.Replace(" ", "").Length)].ToUpperInvariant();
+
+    private static readonly Dictionary<string, string> Codes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Andhra Pradesh"] = "AP", ["Arunachal Pradesh"] = "AR", ["Assam"] = "AS", ["Bihar"] = "BR",
+        ["Chhattisgarh"] = "CG", ["Goa"] = "GA", ["Gujarat"] = "GJ", ["Haryana"] = "HR",
+        ["Himachal Pradesh"] = "HP", ["Jharkhand"] = "JH", ["Karnataka"] = "KA", ["Kerala"] = "KL",
+        ["Madhya Pradesh"] = "MP", ["Maharashtra"] = "MH", ["Manipur"] = "MN", ["Meghalaya"] = "ML",
+        ["Mizoram"] = "MZ", ["Nagaland"] = "NL", ["Odisha"] = "OD", ["Punjab"] = "PB",
+        ["Rajasthan"] = "RJ", ["Sikkim"] = "SK", ["Tamil Nadu"] = "TN", ["Telangana"] = "TS",
+        ["Tripura"] = "TR", ["Uttar Pradesh"] = "UP", ["Uttarakhand"] = "UK", ["West Bengal"] = "WB",
+        ["Andaman and Nicobar Islands"] = "AN", ["Chandigarh"] = "CH", ["Dadra and Nagar Haveli"] = "DN",
+        ["Dadra and Nagar Haveli and Daman and Diu"] = "DH", ["Daman and Diu"] = "DD",
+        ["Delhi"] = "DL", ["Jammu and Kashmir"] = "JK", ["Ladakh"] = "LA", ["Lakshadweep"] = "LD",
+        ["Puducherry"] = "PY"
+    };
+
+    private sealed class IndiaGeoFile
+    {
+        public List<IndiaStateRow> States { get; set; } = new();
+    }
+
+    private sealed class IndiaStateRow
+    {
+        public string State { get; set; } = "";
+        public List<string> Districts { get; set; } = new();
     }
 }

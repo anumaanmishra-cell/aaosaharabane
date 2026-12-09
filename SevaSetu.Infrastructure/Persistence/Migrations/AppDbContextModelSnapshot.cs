@@ -199,6 +199,12 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("CountryId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("DistrictId")
+                        .HasColumnType("int");
+
                     b.Property<bool>("GstEnabled")
                         .HasColumnType("bit");
 
@@ -209,12 +215,24 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<string>("HouseNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
                     b.Property<decimal>("IgstPercent")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
                     b.Property<string>("LegalName")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Line1")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Line2")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<decimal>("LiveInDayRate")
                         .HasPrecision(18, 2)
@@ -224,6 +242,17 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("Nearby")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Pan")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Pincode")
+                        .HasMaxLength(6)
+                        .HasColumnType("nvarchar(6)");
+
                     b.Property<string>("Sac")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -232,7 +261,19 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
+                    b.Property<string>("SignerAadhaar")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("StateId")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("CountryId");
+
+                    b.HasIndex("DistrictId");
+
+                    b.HasIndex("StateId");
 
                     b.ToTable("Agencies");
                 });
@@ -582,6 +623,9 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("Aadhaar")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Address")
                         .HasColumnType("nvarchar(max)");
 
@@ -599,6 +643,12 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("CountryId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("DistrictId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Gender")
                         .HasColumnType("nvarchar(max)");
 
@@ -611,6 +661,10 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("HourlyRate")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("HouseNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
 
                     b.Property<decimal>("IgstPercent")
                         .HasPrecision(5, 2)
@@ -632,6 +686,14 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<string>("LegalName")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("Line1")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Line2")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<decimal>("LiveInDayRate")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -639,9 +701,20 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<bool>("LiveInOk")
                         .HasColumnType("bit");
 
+                    b.Property<string>("Nearby")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Pan")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Phone")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Pincode")
+                        .HasMaxLength(6)
+                        .HasColumnType("nvarchar(6)");
 
                     b.Property<string>("Sac")
                         .IsRequired()
@@ -650,6 +723,9 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("SgstPercent")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
+
+                    b.Property<int?>("StateId")
+                        .HasColumnType("int");
 
                     b.Property<decimal>("TwelveHourRate")
                         .HasPrecision(18, 2)
@@ -666,7 +742,13 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("AgencyId");
 
+                    b.HasIndex("CountryId");
+
+                    b.HasIndex("DistrictId");
+
                     b.HasIndex("Phone");
+
+                    b.HasIndex("StateId");
 
                     b.HasIndex("UserId");
 
@@ -702,6 +784,56 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.ToTable("ConsumableIssues");
                 });
 
+            modelBuilder.Entity("SevaSetu.Domain.Country", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Iso2")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("nvarchar(2)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Iso2")
+                        .IsUnique();
+
+                    b.ToTable("Countries");
+                });
+
+            modelBuilder.Entity("SevaSetu.Domain.District", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<int>("StateId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StateId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("Districts");
+                });
+
             modelBuilder.Entity("SevaSetu.Domain.Elder", b =>
                 {
                     b.Property<int>("Id")
@@ -709,6 +841,9 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Aadhaar")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Address")
                         .IsRequired()
@@ -733,6 +868,12 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<bool>("ConsentPhotos")
                         .HasColumnType("bit");
 
+                    b.Property<int?>("CountryId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("DistrictId")
+                        .HasColumnType("int");
+
                     b.Property<string>("EmergencyContact")
                         .HasColumnType("nvarchar(max)");
 
@@ -743,12 +884,41 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("HouseNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("Line1")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Line2")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Nearby")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Pincode")
+                        .HasMaxLength(6)
+                        .HasColumnType("nvarchar(6)");
+
+                    b.Property<int?>("StateId")
+                        .HasColumnType("int");
+
                     b.Property<string>("UserId")
                         .HasColumnType("nvarchar(450)");
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CountryId");
+
+                    b.HasIndex("DistrictId");
+
                     b.HasIndex("FamilyId");
+
+                    b.HasIndex("StateId");
 
                     b.HasIndex("UserId")
                         .IsUnique()
@@ -769,9 +939,38 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("CountryId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("DistrictId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("HouseNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("Line1")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Line2")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Nearby")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<string>("Phone")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Pincode")
+                        .HasMaxLength(6)
+                        .HasColumnType("nvarchar(6)");
+
+                    b.Property<int?>("StateId")
+                        .HasColumnType("int");
 
                     b.Property<string>("UserId")
                         .IsRequired()
@@ -779,8 +978,14 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CountryId");
+
+                    b.HasIndex("DistrictId");
+
                     b.HasIndex("Phone")
                         .IsUnique();
+
+                    b.HasIndex("StateId");
 
                     b.HasIndex("UserId");
 
@@ -827,11 +1032,58 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("CountryId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("DistrictId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Gstin")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("HouseNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("LegalName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Line1")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Line2")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("Nearby")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Pan")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Pincode")
+                        .HasMaxLength(6)
+                        .HasColumnType("nvarchar(6)");
+
+                    b.Property<string>("SignerAadhaar")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("StateId")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("CountryId");
+
+                    b.HasIndex("DistrictId");
+
+                    b.HasIndex("StateId");
 
                     b.ToTable("Hospitals");
                 });
@@ -1147,6 +1399,38 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.ToTable("RefreshTokens");
                 });
 
+            modelBuilder.Entity("SevaSetu.Domain.RegisterRole", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("RegisterRoles");
+                });
+
             modelBuilder.Entity("SevaSetu.Domain.ReminderLog", b =>
                 {
                     b.Property<int>("Id")
@@ -1240,6 +1524,35 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.HasIndex("ElderId");
 
                     b.ToTable("SosEvents");
+                });
+
+            modelBuilder.Entity("SevaSetu.Domain.State", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
+
+                    b.Property<int>("CountryId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CountryId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("States");
                 });
 
             modelBuilder.Entity("SevaSetu.Domain.Visit", b =>
@@ -1377,6 +1690,30 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Navigation("Episode");
                 });
 
+            modelBuilder.Entity("SevaSetu.Domain.Agency", b =>
+                {
+                    b.HasOne("SevaSetu.Domain.Country", "Country")
+                        .WithMany()
+                        .HasForeignKey("CountryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SevaSetu.Domain.District", "District")
+                        .WithMany()
+                        .HasForeignKey("DistrictId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SevaSetu.Domain.State", "State")
+                        .WithMany()
+                        .HasForeignKey("StateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Country");
+
+                    b.Navigation("District");
+
+                    b.Navigation("State");
+                });
+
             modelBuilder.Entity("SevaSetu.Domain.Assignment", b =>
                 {
                     b.HasOne("SevaSetu.Domain.CaregiverProfile", "Caregiver")
@@ -1490,6 +1827,21 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasForeignKey("AgencyId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("SevaSetu.Domain.Country", "Country")
+                        .WithMany()
+                        .HasForeignKey("CountryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SevaSetu.Domain.District", "District")
+                        .WithMany()
+                        .HasForeignKey("DistrictId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SevaSetu.Domain.State", "State")
+                        .WithMany()
+                        .HasForeignKey("StateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("SevaSetu.Domain.ApplicationUser", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -1498,27 +1850,86 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
 
                     b.Navigation("Agency");
 
+                    b.Navigation("Country");
+
+                    b.Navigation("District");
+
+                    b.Navigation("State");
+
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SevaSetu.Domain.District", b =>
+                {
+                    b.HasOne("SevaSetu.Domain.State", "State")
+                        .WithMany("Districts")
+                        .HasForeignKey("StateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("State");
                 });
 
             modelBuilder.Entity("SevaSetu.Domain.Elder", b =>
                 {
+                    b.HasOne("SevaSetu.Domain.Country", "Country")
+                        .WithMany()
+                        .HasForeignKey("CountryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SevaSetu.Domain.District", "District")
+                        .WithMany()
+                        .HasForeignKey("DistrictId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("SevaSetu.Domain.FamilyProfile", "Family")
                         .WithMany("Elders")
                         .HasForeignKey("FamilyId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("SevaSetu.Domain.State", "State")
+                        .WithMany()
+                        .HasForeignKey("StateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Country");
+
+                    b.Navigation("District");
+
                     b.Navigation("Family");
+
+                    b.Navigation("State");
                 });
 
             modelBuilder.Entity("SevaSetu.Domain.FamilyProfile", b =>
                 {
+                    b.HasOne("SevaSetu.Domain.Country", "Country")
+                        .WithMany()
+                        .HasForeignKey("CountryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SevaSetu.Domain.District", "District")
+                        .WithMany()
+                        .HasForeignKey("DistrictId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SevaSetu.Domain.State", "State")
+                        .WithMany()
+                        .HasForeignKey("StateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("SevaSetu.Domain.ApplicationUser", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Country");
+
+                    b.Navigation("District");
+
+                    b.Navigation("State");
 
                     b.Navigation("User");
                 });
@@ -1540,6 +1951,30 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Navigation("Hospital");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SevaSetu.Domain.HospitalOrg", b =>
+                {
+                    b.HasOne("SevaSetu.Domain.Country", "Country")
+                        .WithMany()
+                        .HasForeignKey("CountryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SevaSetu.Domain.District", "District")
+                        .WithMany()
+                        .HasForeignKey("DistrictId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SevaSetu.Domain.State", "State")
+                        .WithMany()
+                        .HasForeignKey("StateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Country");
+
+                    b.Navigation("District");
+
+                    b.Navigation("State");
                 });
 
             modelBuilder.Entity("SevaSetu.Domain.HospitalPacket", b =>
@@ -1649,6 +2084,17 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Navigation("Elder");
                 });
 
+            modelBuilder.Entity("SevaSetu.Domain.State", b =>
+                {
+                    b.HasOne("SevaSetu.Domain.Country", "Country")
+                        .WithMany("States")
+                        .HasForeignKey("CountryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Country");
+                });
+
             modelBuilder.Entity("SevaSetu.Domain.Visit", b =>
                 {
                     b.HasOne("SevaSetu.Domain.Shift", "Shift")
@@ -1693,6 +2139,11 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Navigation("Documents");
                 });
 
+            modelBuilder.Entity("SevaSetu.Domain.Country", b =>
+                {
+                    b.Navigation("States");
+                });
+
             modelBuilder.Entity("SevaSetu.Domain.Elder", b =>
                 {
                     b.Navigation("Episodes");
@@ -1706,6 +2157,11 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("SevaSetu.Domain.Shift", b =>
                 {
                     b.Navigation("Visit");
+                });
+
+            modelBuilder.Entity("SevaSetu.Domain.State", b =>
+                {
+                    b.Navigation("Districts");
                 });
 #pragma warning restore 612, 618
         }

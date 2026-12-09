@@ -662,9 +662,14 @@ public class CareService
     public async Task SetKycAsync(int caregiverId, KycDecisionRequest req, CancellationToken ct)
     {
         RequireAdmin();
-        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId, ct) ?? throw new AppException("Not found.", 404);
+        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId && c.AgencyId == null, ct)
+            ?? throw new AppException("Not found.", 404);
+        if (req.Status is not (KycStatus.Passed or KycStatus.Failed))
+            throw new AppException("Use Pass or Fail.");
+        if (req.Status == KycStatus.Failed && string.IsNullOrWhiteSpace(req.Reason))
+            throw new AppException("Write a reason when KYC fails.");
         cg.KycStatus = req.Status;
-        cg.KycReason = req.Reason;
+        cg.KycReason = req.Status == KycStatus.Failed ? req.Reason!.Trim() : null;
         await _db.SaveChangesAsync(ct);
     }
 
@@ -672,9 +677,41 @@ public class CareService
     {
         RequireAdmin();
         return await _db.Caregivers.Include(c => c.User)
-            .Where(c => c.KycStatus == KycStatus.Pending)
+            .Where(c => c.AgencyId == null && c.KycStatus == KycStatus.Pending && c.Documents.Any())
             .Select(c => (object)new { c.Id, c.User.FullName, c.Phone, c.City, c.Kind })
             .ToListAsync(ct);
+    }
+
+    public async Task<MyKycDto> MyKycAsync(CancellationToken ct)
+    {
+        var cg = await RequireCaregiverAsync(ct);
+        var docs = await _db.KycDocuments.Where(d => d.CaregiverId == cg.Id).OrderByDescending(d => d.Id)
+            .Select(d => new KycDocDto(d.Id, d.Kind, d.Label)).ToListAsync(ct);
+        return new MyKycDto(cg.Id, cg.KycStatus, cg.KycReason, cg.AgencyId != null, docs);
+    }
+
+    public async Task<AdminKycPackDto> AdminKycPackAsync(int caregiverId, CancellationToken ct)
+    {
+        RequireAdmin();
+        var cg = await _db.Caregivers.Include(c => c.User).Include(c => c.Documents)
+            .FirstOrDefaultAsync(c => c.Id == caregiverId && c.AgencyId == null, ct)
+            ?? throw new AppException("Not found.", 404);
+        var docs = cg.Documents.OrderByDescending(d => d.Id).Select(d => new KycDocDto(d.Id, d.Kind, d.Label)).ToList();
+        return new AdminKycPackDto(cg.Id, cg.User.FullName, cg.Phone, cg.City, cg.Kind, cg.KycStatus, cg.KycReason, docs);
+    }
+
+    public async Task<(Stream Content, string ContentType)> OpenKycDocumentAsync(int id, CancellationToken ct)
+    {
+        var row = await _db.KycDocuments.Include(d => d.Caregiver).FirstOrDefaultAsync(d => d.Id == id, ct)
+            ?? throw new AppException("Document not found.", 404);
+        if (_current.Role != AppRoles.PlatformAdmin)
+        {
+            var cg = await RequireCaregiverAsync(ct);
+            if (row.CaregiverId != cg.Id) throw new AppException("Document not found.", 404);
+        }
+        if (string.IsNullOrEmpty(row.BlobKey)) throw new AppException("Photo file is missing.", 404);
+        var file = await _photos.OpenAsync(row.BlobKey, ct) ?? throw new AppException("Photo file is missing.", 404);
+        return file;
     }
 
     public async Task DisableAsync(string userId, bool active, CancellationToken ct)
@@ -779,13 +816,36 @@ public class CareService
     }
 
     public async Task UploadIdPhotoAsync(Stream content, string contentType, CancellationToken ct)
+        => await UploadKycDocumentAsync("Id", content, contentType, ct);
+
+    public async Task UploadKycDocumentAsync(string kind, Stream content, string contentType, CancellationToken ct)
     {
         if (contentType is not ("image/jpeg" or "image/jpg" or "image/png" or "image/webp"))
             throw new AppException("Use a JPEG, PNG, or WebP photo.");
         var cg = await RequireCaregiverAsync(ct);
+        if (cg.AgencyId != null) throw new AppException("Your agency handles KYC.");
+        var (norm, label) = NormalizeKycKind(kind);
         var key = await _photos.SaveAsync(content, contentType, ct);
-        _db.KycDocuments.Add(new KycDocument { CaregiverId = cg.Id, Kind = "Id", Label = "ID photo", BlobKey = key, ContentType = contentType });
+        _db.KycDocuments.Add(new KycDocument { CaregiverId = cg.Id, Kind = norm, Label = label, BlobKey = key, ContentType = contentType });
+        if (cg.KycStatus == KycStatus.Failed)
+        {
+            cg.KycStatus = KycStatus.Pending;
+            cg.KycReason = null;
+        }
         await _db.SaveChangesAsync(ct);
+    }
+
+    private static (string Kind, string Label) NormalizeKycKind(string kind)
+    {
+        return kind.Trim().ToLowerInvariant() switch
+        {
+            "aadhaar" => ("Aadhaar", "Aadhaar photo"),
+            "selfie" => ("Selfie", "Face photo"),
+            "pan" => ("Pan", "PAN photo"),
+            "certificate" => ("Certificate", "Nursing certificate"),
+            "id" => ("Id", "ID photo"),
+            _ => throw new AppException("Use Aadhaar, face photo, PAN, or certificate.")
+        };
     }
 
     public async Task<List<RatingDto>> RatingsAsync(int episodeId, CancellationToken ct)

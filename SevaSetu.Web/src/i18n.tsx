@@ -32,7 +32,9 @@ const copy: Record<Lang, Record<string, string>> = {
     branches: "Branches",
     consumables: "Consumables",
     save: "Save",
-    elderHome: "I am here"
+    elderHome: "I am here",
+    kycLocked: "Complete KYC first. Jobs open after admin Pass.",
+    agencyKyc: "Your agency handles KYC."
   },
   hi: {
     help: "मदद",
@@ -63,7 +65,9 @@ const copy: Record<Lang, Record<string, string>> = {
     branches: "शाखाएँ",
     consumables: "सामान",
     save: "सेव",
-    elderHome: "मैं यहाँ हूँ"
+    elderHome: "मैं यहाँ हूँ",
+    kycLocked: "पहले केवाईसी पूरा करें। एडमिन पास के बाद काम दिखेगा।",
+    agencyKyc: "आपकी एजेंसी केवाईसी करती है।"
   }
 };
 

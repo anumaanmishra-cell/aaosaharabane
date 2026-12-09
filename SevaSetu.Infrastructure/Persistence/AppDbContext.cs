@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using SevaSetu.Application.Common;
 
 namespace SevaSetu.Infrastructure.Persistence;
@@ -37,6 +38,10 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<ReminderLog> ReminderLogs => Set<ReminderLog>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<RegisterRole> RegisterRoles => Set<RegisterRole>();
+    public DbSet<Country> Countries => Set<Country>();
+    public DbSet<State> States => Set<State>();
+    public DbSet<District> Districts => Set<District>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -125,5 +130,48 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
             e.HasOne(x => x.Episode).WithMany().HasForeignKey(x => x.EpisodeId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.BlobKey).HasMaxLength(260);
         });
+        builder.Entity<RegisterRole>(e =>
+        {
+            e.HasIndex(x => x.Code).IsUnique();
+            e.Property(x => x.Code).HasMaxLength(40);
+            e.Property(x => x.DisplayName).HasMaxLength(80);
+        });
+        builder.Entity<Country>(e =>
+        {
+            e.HasIndex(x => x.Iso2).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(80);
+            e.Property(x => x.Iso2).HasMaxLength(2);
+        });
+        builder.Entity<State>(e =>
+        {
+            e.HasIndex(x => new { x.CountryId, x.Name }).IsUnique();
+            e.HasOne(x => x.Country).WithMany(c => c.States).HasForeignKey(x => x.CountryId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Name).HasMaxLength(80);
+            e.Property(x => x.Code).HasMaxLength(8);
+        });
+        builder.Entity<District>(e =>
+        {
+            e.HasIndex(x => new { x.StateId, x.Name }).IsUnique();
+            e.HasOne(x => x.State).WithMany(s => s.Districts).HasForeignKey(x => x.StateId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Name).HasMaxLength(80);
+        });
+        ConfigureAddress(builder.Entity<FamilyProfile>());
+        ConfigureAddress(builder.Entity<Agency>());
+        ConfigureAddress(builder.Entity<CaregiverProfile>());
+        ConfigureAddress(builder.Entity<HospitalOrg>());
+        ConfigureAddress(builder.Entity<Elder>());
+    }
+
+    private static void ConfigureAddress<T>(EntityTypeBuilder<T> e)
+        where T : class, IHasPostalAddress
+    {
+        e.HasOne(x => x.Country).WithMany().HasForeignKey(x => x.CountryId).OnDelete(DeleteBehavior.Restrict);
+        e.HasOne(x => x.State).WithMany().HasForeignKey(x => x.StateId).OnDelete(DeleteBehavior.Restrict);
+        e.HasOne(x => x.District).WithMany().HasForeignKey(x => x.DistrictId).OnDelete(DeleteBehavior.Restrict);
+        e.Property(x => x.Pincode).HasMaxLength(6);
+        e.Property(x => x.HouseNumber).HasMaxLength(40);
+        e.Property(x => x.Line1).HasMaxLength(200);
+        e.Property(x => x.Line2).HasMaxLength(200);
+        e.Property(x => x.Nearby).HasMaxLength(200);
     }
 }

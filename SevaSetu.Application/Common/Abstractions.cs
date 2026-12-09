@@ -33,6 +33,10 @@ public interface IAppDbContext
     DbSet<PushSubscription> PushSubscriptions { get; }
     DbSet<ReminderLog> ReminderLogs { get; }
     DbSet<RefreshToken> RefreshTokens { get; }
+    DbSet<RegisterRole> RegisterRoles { get; }
+    DbSet<Country> Countries { get; }
+    DbSet<State> States { get; }
+    DbSet<District> Districts { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
 

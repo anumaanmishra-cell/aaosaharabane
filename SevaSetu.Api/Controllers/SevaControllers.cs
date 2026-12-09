@@ -272,12 +272,39 @@ public class SevaControllers(CareService care, IConfiguration config) : Controll
     [Authorize(Roles = AppRoles.PlatformAdmin)]
     public async Task<IActionResult> KycQueue(CancellationToken ct) => Ok(await care.KycQueueAsync(ct));
 
+    [HttpGet("admin/kyc/{caregiverId:int}")]
+    [Authorize(Roles = AppRoles.PlatformAdmin)]
+    public async Task<ActionResult<AdminKycPackDto>> KycPack(int caregiverId, CancellationToken ct) => Ok(await care.AdminKycPackAsync(caregiverId, ct));
+
     [HttpPost("admin/kyc/{caregiverId:int}")]
     [Authorize(Roles = AppRoles.PlatformAdmin)]
     public async Task<IActionResult> Kyc(int caregiverId, KycDecisionRequest req, CancellationToken ct)
     {
         await care.SetKycAsync(caregiverId, req, ct);
         return Ok();
+    }
+
+    [HttpGet("me/kyc")]
+    [Authorize(Roles = AppRoles.Caregiver)]
+    public async Task<ActionResult<MyKycDto>> MyKyc(CancellationToken ct) => Ok(await care.MyKycAsync(ct));
+
+    [HttpPost("me/kyc")]
+    [Authorize(Roles = AppRoles.Caregiver)]
+    [RequestSizeLimit(5_000_000)]
+    public async Task<IActionResult> UploadKyc(IFormFile file, [FromForm] string kind, CancellationToken ct)
+    {
+        if (file is null || file.Length == 0) return BadRequest(new { error = "Choose a photo." });
+        await using var stream = file.OpenReadStream();
+        await care.UploadKycDocumentAsync(kind, stream, file.ContentType ?? "image/jpeg", ct);
+        return Ok();
+    }
+
+    [HttpGet("kyc-docs/{id:int}")]
+    [Authorize]
+    public async Task<IActionResult> KycDoc(int id, CancellationToken ct)
+    {
+        var (content, type) = await care.OpenKycDocumentAsync(id, ct);
+        return File(content, type);
     }
 
     [HttpPost("admin/users")]

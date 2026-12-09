@@ -10,6 +10,7 @@ public static class DependencyInjection
     {
         services.AddValidatorsFromAssemblyContaining<AuthService>();
         services.AddScoped<AuthService>();
+        services.AddScoped<LookupService>();
         services.AddScoped<CareService>();
         return services;
     }

@@ -30,6 +30,11 @@ public class AuthController(AuthService auth) : ControllerBase
     public async Task<ActionResult<AuthResponse>> Hospital(RegisterHospitalRequest req, CancellationToken ct)
         => Ok(await auth.RegisterHospitalAsync(req, ct));
 
+    [HttpPost("register-elder")]
+    [AllowAnonymous]
+    public async Task<ActionResult<AuthResponse>> Elder(RegisterElderRequest req, CancellationToken ct)
+        => Ok(await auth.RegisterElderAsync(req, ct));
+
     [HttpPost("login")]
     [AllowAnonymous]
     public async Task<ActionResult<AuthResponse>> Login(AuthRequest req) => Ok(await auth.LoginAsync(req));

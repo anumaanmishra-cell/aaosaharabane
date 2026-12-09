@@ -7,8 +7,10 @@ import RegisterPage from "./pages/RegisterPage";
 import {
   AdminAudit,
   AdminHome,
+  AdminKycPack,
   AgencyHome,
   CaregiverHome,
+  CaregiverKyc,
   ElderHome,
   EpisodeDesk,
   FamilyBills,
@@ -37,8 +39,9 @@ export default function App() {
             </Route>
           </Route>
           <Route element={<RequireRole role="Caregiver" />}>
-            <Route element={<RoleLayout title="Caregiver" links={[{ to: "/caregiver", label: "shifts" }, { to: "/caregiver/inbox", label: "jobs" }, { to: "/caregiver/gst", label: "gst" }]} />}>
+            <Route element={<RoleLayout title="Caregiver" links={[{ to: "/caregiver", label: "shifts" }, { to: "/caregiver/kyc", label: "kyc" }, { to: "/caregiver/inbox", label: "jobs" }, { to: "/caregiver/gst", label: "gst" }]} />}>
               <Route path="/caregiver" element={<CaregiverHome />} />
+              <Route path="/caregiver/kyc" element={<CaregiverKyc />} />
               <Route path="/caregiver/inbox" element={<InboxPage />} />
               <Route path="/caregiver/gst" element={<GstForm />} />
               <Route path="/caregiver/episodes/:id" element={<EpisodeDesk prefix="/caregiver" />} />
@@ -59,6 +62,7 @@ export default function App() {
           <Route element={<RequireRole role="PlatformAdmin" />}>
             <Route element={<RoleLayout title="Admin" links={[{ to: "/admin", label: "kyc" }, { to: "/admin/audit", label: "audit" }]} />}>
               <Route path="/admin" element={<AdminHome />} />
+              <Route path="/admin/kyc/:id" element={<AdminKycPack />} />
               <Route path="/admin/audit" element={<AdminAudit />} />
             </Route>
           </Route>

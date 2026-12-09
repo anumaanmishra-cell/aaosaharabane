@@ -5,6 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useT } from "../i18n";
 import type {
   AdlDto,
+  AdminKycPackDto,
   CareLogDto,
   CareRequestDto,
   DirectoryAgencyDto,
@@ -14,22 +15,23 @@ import type {
   IncidentDto,
   InvoiceDto,
   MarDto,
+  MyKycDto,
   ShiftDto,
   VitalDto
 } from "../api/types";
-import { caregiverKind, requestStatus } from "../api/types";
+import { caregiverKind, kycStatus, requestStatus } from "../api/types";
 
 function Err({ error }: { error: string }) {
   if (!error) return null;
   return <p className="mb-3 text-sm text-red-600">{error}</p>;
 }
 
-function PhotoThumb({ id, kind }: { id: number; kind: string }) {
+function PhotoThumb({ id, kind, path = "photos" }: { id: number; kind: string; path?: "photos" | "kyc-docs" }) {
   const [src, setSrc] = useState("");
   useEffect(() => {
     let url = "";
     let cancelled = false;
-    api.get(`/photos/${id}`, { responseType: "blob" }).then((r) => {
+    api.get(`/${path}/${id}`, { responseType: "blob" }).then((r) => {
       url = URL.createObjectURL(r.data);
       if (cancelled) URL.revokeObjectURL(url);
       else setSrc(url);
@@ -38,7 +40,7 @@ function PhotoThumb({ id, kind }: { id: number; kind: string }) {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id]);
+  }, [id, path]);
   if (!src) return <span className="text-xs text-slate-500">{kind}</span>;
   return <img src={src} alt={kind} className="mt-1 h-24 w-24 rounded object-cover" />;
 }
@@ -394,19 +396,46 @@ export function InboxPage() {
   const [staff, setStaff] = useState<{ id: number; fullName: string }[]>([]);
   const [staffId, setStaffId] = useState("");
   const [error, setError] = useState("");
+  const [kycLock, setKycLock] = useState(false);
   const { role } = useAuth();
+  const { t } = useT();
   useEffect(() => {
-    api
-      .get<CareRequestDto[]>("/requests")
-      .then((r) => setRows(r.data))
-      .catch((e) => setError(e.message));
-    if (role === "AgencyAdmin") {
-      api.get<{ id: number; fullName: string }[]>("/agency/staff").then((s) => {
-        setStaff(s.data);
-        if (s.data[0]) setStaffId(String(s.data[0].id));
-      });
-    }
+    let cancelled = false;
+    (async () => {
+      if (role === "Caregiver") {
+        const kyc = await api.get<MyKycDto>("/me/kyc");
+        if (cancelled) return;
+        if (!kyc.data.agencyHandles && kyc.data.status !== 1) {
+          setKycLock(true);
+          return;
+        }
+      }
+      api
+        .get<CareRequestDto[]>("/requests")
+        .then((r) => setRows(r.data))
+        .catch((e) => setError(e.message));
+      if (role === "AgencyAdmin") {
+        api.get<{ id: number; fullName: string }[]>("/agency/staff").then((s) => {
+          setStaff(s.data);
+          if (s.data[0]) setStaffId(String(s.data[0].id));
+        });
+      }
+    })().catch((e) => setError(e instanceof Error ? e.message : "Failed"));
+    return () => {
+      cancelled = true;
+    };
   }, [role]);
+  if (kycLock) {
+    return (
+      <div>
+        <h2 className="mb-4 text-xl font-semibold">Requests</h2>
+        <p className="mb-3 text-sm text-slate-600">{t("kycLocked")}</p>
+        <Link className="text-brand-700" to="/caregiver/kyc">
+          {t("kyc")}
+        </Link>
+      </div>
+    );
+  }
   return (
     <div>
       <h2 className="mb-4 text-xl font-semibold">Requests</h2>
@@ -486,22 +515,6 @@ export function CaregiverHome() {
           </li>
         ))}
       </ul>
-      <form
-        className="mt-4 space-y-2 rounded-xl bg-white p-4 shadow-sm"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const input = (e.target as HTMLFormElement).elements.namedItem("idphoto") as HTMLInputElement;
-          if (!input.files?.[0]) return;
-          const body = new FormData();
-          body.append("file", input.files[0]);
-          await api.post("/me/id-photo", body);
-          alert("ID photo stored outside SQL.");
-        }}
-      >
-        <p className="font-medium">{t("idPhoto")}</p>
-        <input name="idphoto" type="file" accept="image/jpeg,image/png,image/webp" />
-        <button className="rounded-lg bg-brand-600 px-4 py-2 text-white">{t("save")}</button>
-      </form>
       <h3 className="mb-2 mt-4 font-medium">Episodes</h3>
       {episodes.map((e) => (
         <p key={e.id}>
@@ -510,6 +523,87 @@ export function CaregiverHome() {
           </Link>
         </p>
       ))}
+    </div>
+  );
+}
+
+const kycKinds = [
+  { kind: "Aadhaar", label: "Aadhaar photo" },
+  { kind: "Selfie", label: "Face photo" },
+  { kind: "Pan", label: "PAN photo (optional)" },
+  { kind: "Certificate", label: "Nursing certificate (optional)" }
+];
+
+export function CaregiverKyc() {
+  const { t } = useT();
+  const [pack, setPack] = useState<MyKycDto | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+  async function load() {
+    const r = await api.get<MyKycDto>("/me/kyc");
+    setPack(r.data);
+  }
+  useEffect(() => {
+    load().catch((e) => setError(e instanceof Error ? e.message : "Failed"));
+  }, []);
+  async function upload(kind: string, file: File | undefined) {
+    if (!file) return;
+    setError("");
+    setBusy(kind);
+    const body = new FormData();
+    body.append("file", file);
+    body.append("kind", kind);
+    try {
+      await api.post("/me/kyc", body);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setBusy("");
+    }
+  }
+  if (!pack) return <Err error={error} />;
+  if (pack.agencyHandles) {
+    return (
+      <div>
+        <h2 className="mb-4 text-xl font-semibold">{t("kyc")}</h2>
+        <p className="text-sm text-slate-600">{t("agencyKyc")}</p>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <h2 className="mb-2 text-xl font-semibold">{t("kyc")}</h2>
+      <p className="mb-4 text-sm text-slate-600">
+        {kycStatus[pack.status] ?? pack.status}
+        {pack.status === 2 && pack.reason ? ` · ${pack.reason}` : ""}
+      </p>
+      <Err error={error} />
+      {kycKinds.map((slot) => (
+        <form
+          key={slot.kind}
+          className="mb-3 space-y-2 rounded-xl bg-white p-4 shadow-sm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const input = (e.target as HTMLFormElement).elements.namedItem("file") as HTMLInputElement;
+            upload(slot.kind, input.files?.[0]);
+          }}
+        >
+          <p className="font-medium">{slot.label}</p>
+          <input name="file" type="file" accept="image/jpeg,image/png,image/webp" required />
+          <button className="rounded-lg bg-brand-600 px-4 py-2 text-white" disabled={busy === slot.kind}>
+            {t("save")}
+          </button>
+        </form>
+      ))}
+      <div className="mt-4 flex flex-wrap gap-3">
+        {pack.documents.map((d) => (
+          <div key={d.id}>
+            <p className="text-xs text-slate-500">{d.label}</p>
+            <PhotoThumb id={d.id} kind={d.kind} path="kyc-docs" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -786,19 +880,68 @@ export function AdminHome() {
       <ul className="space-y-2">
         {queue.map((q) => (
           <li key={q.id} className="rounded-lg bg-white p-3 shadow-sm">
-            {q.fullName} · {q.phone}
-            <button className="ml-2 text-brand-700" onClick={() => api.post(`/admin/kyc/${q.id}`, { status: 1 }).then(() => location.reload())}>
-              Pass
-            </button>
-            <button className="ml-2 text-red-600" onClick={() => api.post(`/admin/kyc/${q.id}`, { status: 2, reason: "Documents unclear" }).then(() => location.reload())}>
-              Fail
-            </button>
+            <Link className="text-brand-700" to={`/admin/kyc/${q.id}`}>
+              {q.fullName} · {q.phone}
+            </Link>
           </li>
         ))}
       </ul>
+      {queue.length === 0 && <p className="text-sm text-slate-500">No independent packs waiting.</p>}
       <Link className="mt-4 inline-block text-sm text-brand-700" to="/admin/audit">
         Audit log
       </Link>
+    </div>
+  );
+}
+
+export function AdminKycPack() {
+  const { id } = useParams();
+  const [pack, setPack] = useState<AdminKycPackDto | null>(null);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  function load() {
+    if (!id) return;
+    api.get<AdminKycPackDto>(`/admin/kyc/${id}`).then((r) => setPack(r.data)).catch((e) => setError(e.message));
+  }
+  useEffect(() => {
+    load();
+  }, [id]);
+  async function decide(status: number) {
+    if (!id) return;
+    setError("");
+    try {
+      await api.post(`/admin/kyc/${id}`, { status, reason: status === 2 ? reason : undefined });
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed");
+    }
+  }
+  if (!pack) return <Err error={error} />;
+  return (
+    <div>
+      <Link className="mb-3 inline-block text-sm text-brand-700" to="/admin">
+        ← Queue
+      </Link>
+      <h2 className="mb-2 text-xl font-semibold">{pack.fullName}</h2>
+      <p className="mb-4 text-sm text-slate-600">
+        {pack.phone} · {pack.city} · {caregiverKind[pack.kind]} · {kycStatus[pack.status]}
+      </p>
+      <Err error={error} />
+      <div className="mb-4 flex flex-wrap gap-3">
+        {pack.documents.map((d) => (
+          <div key={d.id}>
+            <p className="text-xs text-slate-500">{d.label}</p>
+            <PhotoThumb id={d.id} kind={d.kind} path="kyc-docs" />
+          </div>
+        ))}
+      </div>
+      <input className="mb-2 w-full rounded-lg border px-3 py-2" placeholder="Fail reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+      <button className="rounded-lg bg-brand-600 px-4 py-2 text-white" onClick={() => decide(1)}>
+        Pass
+      </button>
+      <button className="ml-2 rounded-lg bg-red-600 px-4 py-2 text-white" onClick={() => decide(2)}>
+        Fail
+      </button>
     </div>
   );
 }

@@ -17,71 +17,155 @@ public class AuthService
     private readonly UserManager<ApplicationUser> _users;
     private readonly IAppDbContext _db;
     private readonly IConfiguration _config;
+    private readonly LookupService _lookup;
 
-    public AuthService(UserManager<ApplicationUser> users, IAppDbContext db, IConfiguration config)
+    public AuthService(UserManager<ApplicationUser> users, IAppDbContext db, IConfiguration config, LookupService lookup)
     {
         _users = users;
         _db = db;
         _config = config;
+        _lookup = lookup;
     }
 
     public async Task<AuthResponse> RegisterFamilyAsync(RegisterFamilyRequest req, CancellationToken ct)
     {
+        await _lookup.EnsureRegisterRoleAsync("family", ct);
+        var addr = await _lookup.ResolveAddressAsync(req.Address, ct);
         var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.Family, ct);
-        _db.Families.Add(new FamilyProfile { UserId = user.Id, Phone = phone, City = string.IsNullOrWhiteSpace(req.City) ? "Delhi NCR" : req.City.Trim() });
+        var family = new FamilyProfile { UserId = user.Id, Phone = phone };
+        Apply(family, addr);
+        _db.Families.Add(family);
         await _db.SaveChangesAsync(ct);
         return await IssueAsync(user);
     }
 
     public async Task<AuthResponse> RegisterCaregiverAsync(RegisterCaregiverRequest req, CancellationToken ct)
     {
+        await _lookup.EnsureRegisterRoleAsync("caregiver", ct);
+        var addr = await _lookup.ResolveAddressAsync(req.Address, ct);
+        var pan = LookupService.RequirePan(req.Pan);
+        var aadhaar = LookupService.RequireAadhaar(req.Aadhaar);
         var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.Caregiver, ct);
-        _db.Caregivers.Add(new CaregiverProfile
+        var profile = new CaregiverProfile
         {
             UserId = user.Id,
             Phone = phone,
-            City = req.City.Trim(),
             Kind = req.Kind,
-            Years = req.Years,
+            Years = req.Years <= 0 ? 1 : req.Years,
             Languages = string.IsNullOrWhiteSpace(req.Languages) ? "Hindi, English" : req.Languages.Trim(),
             Gender = req.Gender,
             HourlyRate = req.HourlyRate <= 0 ? 300 : req.HourlyRate,
             LiveInOk = req.LiveInOk,
-            KycStatus = KycStatus.Pending
-        });
+            KycStatus = KycStatus.Pending,
+            Pan = pan,
+            Aadhaar = aadhaar,
+            Address = LookupService.FormatLine(addr)
+        };
+        Apply(profile, addr);
+        _db.Caregivers.Add(profile);
         await _db.SaveChangesAsync(ct);
         return await IssueAsync(user);
     }
 
     public async Task<AuthResponse> RegisterAgencyAsync(RegisterAgencyRequest req, CancellationToken ct)
     {
+        await _lookup.EnsureRegisterRoleAsync("agency", ct);
+        var addr = await _lookup.ResolveAddressAsync(req.Address, ct);
+        var pan = LookupService.RequirePan(req.Pan);
+        var gstin = LookupService.RequireGstin(req.Gstin);
+        var signer = LookupService.RequireAadhaar(req.SignerAadhaar);
         var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.AgencyAdmin, ct);
-        var agency = new Agency { Name = req.AgencyName.Trim(), City = req.City.Trim() };
+        var line = LookupService.FormatLine(addr);
+        var agency = new Agency
+        {
+            Name = req.AgencyName.Trim(),
+            LegalName = string.IsNullOrWhiteSpace(req.LegalName) ? req.AgencyName.Trim() : req.LegalName.Trim(),
+            Pan = pan,
+            Gstin = gstin,
+            SignerAadhaar = signer,
+            Address = line
+        };
+        Apply(agency, addr);
         _db.Agencies.Add(agency);
         await _db.SaveChangesAsync(ct);
-        _db.Caregivers.Add(new CaregiverProfile
+        var staff = new CaregiverProfile
         {
             UserId = user.Id,
             Phone = phone,
-            City = req.City.Trim(),
             Kind = CaregiverKind.Nurse,
             AgencyId = agency.Id,
             KycStatus = KycStatus.Passed,
-            HourlyRate = 0
-        });
+            HourlyRate = 0,
+            Address = line
+        };
+        Apply(staff, addr);
+        _db.Caregivers.Add(staff);
         await _db.SaveChangesAsync(ct);
         return await IssueAsync(user);
     }
 
     public async Task<AuthResponse> RegisterHospitalAsync(RegisterHospitalRequest req, CancellationToken ct)
     {
+        await _lookup.EnsureRegisterRoleAsync("hospital", ct);
+        var addr = await _lookup.ResolveAddressAsync(req.Address, ct);
+        var pan = LookupService.RequirePan(req.Pan);
+        var gstin = LookupService.RequireGstin(req.Gstin);
+        var signer = LookupService.RequireAadhaar(req.SignerAadhaar);
         var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.HospitalCoordinator, ct);
-        var hospital = new HospitalOrg { Name = req.HospitalName.Trim(), City = req.City.Trim() };
+        var hospital = new HospitalOrg
+        {
+            Name = req.HospitalName.Trim(),
+            LegalName = string.IsNullOrWhiteSpace(req.LegalName) ? req.HospitalName.Trim() : req.LegalName.Trim(),
+            Pan = pan,
+            Gstin = gstin,
+            SignerAadhaar = signer
+        };
+        Apply(hospital, addr);
         _db.Hospitals.Add(hospital);
         await _db.SaveChangesAsync(ct);
         _db.HospitalCoordinators.Add(new HospitalCoordinator { UserId = user.Id, Phone = phone, HospitalOrgId = hospital.Id });
         await _db.SaveChangesAsync(ct);
         return await IssueAsync(user);
+    }
+
+    public async Task<AuthResponse> RegisterElderAsync(RegisterElderRequest req, CancellationToken ct)
+    {
+        await _lookup.EnsureRegisterRoleAsync("elder", ct);
+        var addr = await _lookup.ResolveAddressAsync(req.Address, ct);
+        var aadhaar = LookupService.RequireAadhaar(req.Aadhaar);
+        var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.Elder, ct);
+        var family = new FamilyProfile { UserId = user.Id, Phone = phone };
+        Apply(family, addr);
+        _db.Families.Add(family);
+        await _db.SaveChangesAsync(ct);
+        var elder = new Elder
+        {
+            FamilyId = family.Id,
+            UserId = user.Id,
+            FullName = req.FullName.Trim(),
+            Age = 0,
+            Address = LookupService.FormatLine(addr),
+            Aadhaar = aadhaar,
+            EmergencyContact = phone,
+            ConsentHealth = true
+        };
+        Apply(elder, addr);
+        _db.Elders.Add(elder);
+        await _db.SaveChangesAsync(ct);
+        return await IssueAsync(user);
+    }
+
+    private static void Apply(IHasPostalAddress target, ResolvedAddress addr)
+    {
+        target.City = addr.City;
+        target.CountryId = addr.CountryId;
+        target.StateId = addr.StateId;
+        target.DistrictId = addr.DistrictId;
+        target.Pincode = addr.Pincode;
+        target.HouseNumber = addr.HouseNumber;
+        target.Line1 = addr.Line1;
+        target.Line2 = addr.Line2;
+        target.Nearby = addr.Nearby;
     }
 
     public async Task<AuthResponse> LoginAsync(AuthRequest req)

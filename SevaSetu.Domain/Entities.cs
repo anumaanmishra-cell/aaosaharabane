@@ -2,6 +2,22 @@ using Microsoft.AspNetCore.Identity;
 
 namespace SevaSetu.Domain;
 
+public interface IHasPostalAddress
+{
+    string City { get; set; }
+    int? CountryId { get; set; }
+    int? StateId { get; set; }
+    int? DistrictId { get; set; }
+    string? Pincode { get; set; }
+    string? HouseNumber { get; set; }
+    string? Line1 { get; set; }
+    string? Line2 { get; set; }
+    string? Nearby { get; set; }
+    Country? Country { get; set; }
+    State? State { get; set; }
+    District? District { get; set; }
+}
+
 public class ApplicationUser : IdentityUser
 {
     public string FullName { get; set; } = string.Empty;
@@ -21,17 +37,28 @@ public class RefreshToken
     public ApplicationUser User { get; set; } = null!;
 }
 
-public class FamilyProfile
+public class FamilyProfile : IHasPostalAddress
 {
     public int Id { get; set; }
     public string UserId { get; set; } = string.Empty;
     public string Phone { get; set; } = string.Empty;
     public string City { get; set; } = "Delhi NCR";
+    public int? CountryId { get; set; }
+    public int? StateId { get; set; }
+    public int? DistrictId { get; set; }
+    public string? Pincode { get; set; }
+    public string? HouseNumber { get; set; }
+    public string? Line1 { get; set; }
+    public string? Line2 { get; set; }
+    public string? Nearby { get; set; }
     public ApplicationUser User { get; set; } = null!;
+    public Country? Country { get; set; }
+    public State? State { get; set; }
+    public District? District { get; set; }
     public ICollection<Elder> Elders { get; set; } = new List<Elder>();
 }
 
-public class Agency
+public class Agency : IHasPostalAddress
 {
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
@@ -39,6 +66,19 @@ public class Agency
     public string? Gstin { get; set; }
     public string? LegalName { get; set; }
     public string? Address { get; set; }
+    public string? Pan { get; set; }
+    public string? SignerAadhaar { get; set; }
+    public int? CountryId { get; set; }
+    public int? StateId { get; set; }
+    public int? DistrictId { get; set; }
+    public string? Pincode { get; set; }
+    public string? HouseNumber { get; set; }
+    public string? Line1 { get; set; }
+    public string? Line2 { get; set; }
+    public string? Nearby { get; set; }
+    public Country? Country { get; set; }
+    public State? State { get; set; }
+    public District? District { get; set; }
     public string Sac { get; set; } = "9993";
     public decimal CgstPercent { get; set; }
     public decimal SgstPercent { get; set; }
@@ -59,7 +99,7 @@ public class Branch
     public Agency Agency { get; set; } = null!;
 }
 
-public class CaregiverProfile
+public class CaregiverProfile : IHasPostalAddress
 {
     public int Id { get; set; }
     public string UserId { get; set; } = string.Empty;
@@ -80,6 +120,19 @@ public class CaregiverProfile
     public string? Gstin { get; set; }
     public string? LegalName { get; set; }
     public string? Address { get; set; }
+    public string? Pan { get; set; }
+    public string? Aadhaar { get; set; }
+    public int? CountryId { get; set; }
+    public int? StateId { get; set; }
+    public int? DistrictId { get; set; }
+    public string? Pincode { get; set; }
+    public string? HouseNumber { get; set; }
+    public string? Line1 { get; set; }
+    public string? Line2 { get; set; }
+    public string? Nearby { get; set; }
+    public Country? Country { get; set; }
+    public State? State { get; set; }
+    public District? District { get; set; }
     public string Sac { get; set; } = "9993";
     public decimal CgstPercent { get; set; }
     public decimal SgstPercent { get; set; }
@@ -113,11 +166,26 @@ public class CarePhoto
     public CareEpisode Episode { get; set; } = null!;
 }
 
-public class HospitalOrg
+public class HospitalOrg : IHasPostalAddress
 {
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string City { get; set; } = "Delhi NCR";
+    public string? Gstin { get; set; }
+    public string? LegalName { get; set; }
+    public string? Pan { get; set; }
+    public string? SignerAadhaar { get; set; }
+    public int? CountryId { get; set; }
+    public int? StateId { get; set; }
+    public int? DistrictId { get; set; }
+    public string? Pincode { get; set; }
+    public string? HouseNumber { get; set; }
+    public string? Line1 { get; set; }
+    public string? Line2 { get; set; }
+    public string? Nearby { get; set; }
+    public Country? Country { get; set; }
+    public State? State { get; set; }
+    public District? District { get; set; }
 }
 
 public class HospitalCoordinator
@@ -130,7 +198,7 @@ public class HospitalCoordinator
     public HospitalOrg Hospital { get; set; } = null!;
 }
 
-public class Elder
+public class Elder : IHasPostalAddress
 {
     public int Id { get; set; }
     public int FamilyId { get; set; }
@@ -139,6 +207,18 @@ public class Elder
     public int Age { get; set; }
     public string Address { get; set; } = string.Empty;
     public string City { get; set; } = "Delhi NCR";
+    public string? Aadhaar { get; set; }
+    public int? CountryId { get; set; }
+    public int? StateId { get; set; }
+    public int? DistrictId { get; set; }
+    public string? Pincode { get; set; }
+    public string? HouseNumber { get; set; }
+    public string? Line1 { get; set; }
+    public string? Line2 { get; set; }
+    public string? Nearby { get; set; }
+    public Country? Country { get; set; }
+    public State? State { get; set; }
+    public District? District { get; set; }
     public string? Conditions { get; set; }
     public string? Allergies { get; set; }
     public string? EmergencyContact { get; set; }
@@ -378,4 +458,39 @@ public class ReminderLog
     public string Status { get; set; } = "skipped";
     public string? Detail { get; set; }
     public DateTime At { get; set; } = DateTime.UtcNow;
+}
+
+public class RegisterRole
+{
+    public int Id { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+    public int SortOrder { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+public class Country
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Iso2 { get; set; } = string.Empty;
+    public ICollection<State> States { get; set; } = new List<State>();
+}
+
+public class State
+{
+    public int Id { get; set; }
+    public int CountryId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Code { get; set; } = string.Empty;
+    public Country Country { get; set; } = null!;
+    public ICollection<District> Districts { get; set; } = new List<District>();
+}
+
+public class District
+{
+    public int Id { get; set; }
+    public int StateId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public State State { get; set; } = null!;
 }
