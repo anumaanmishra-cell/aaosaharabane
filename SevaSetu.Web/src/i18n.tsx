@@ -33,8 +33,13 @@ const copy: Record<Lang, Record<string, string>> = {
     consumables: "Consumables",
     save: "Save",
     elderHome: "I am here",
-    kycLocked: "Complete KYC first. Jobs open after admin Pass.",
-    agencyKyc: "Your agency handles KYC."
+    kycLocked: "Complete KYC first. Jobs open after Pass.",
+    agencyKyc: "Upload documents. Your hospital or agency reviews KYC.",
+    staff: "Staff",
+    assign: "Assign",
+    visits: "Visits",
+    feedback: "Feedback",
+    payments: "Payments"
   },
   hi: {
     help: "मदद",
@@ -66,8 +71,13 @@ const copy: Record<Lang, Record<string, string>> = {
     consumables: "सामान",
     save: "सेव",
     elderHome: "मैं यहाँ हूँ",
-    kycLocked: "पहले केवाईसी पूरा करें। एडमिन पास के बाद काम दिखेगा।",
-    agencyKyc: "आपकी एजेंसी केवाईसी करती है।"
+    kycLocked: "पहले केवाईसी पूरा करें। पास के बाद काम दिखेगा।",
+    agencyKyc: "दस्तावेज़ अपलोड करें। अस्पताल या एजेंसी केवाईसी देखती है।",
+    staff: "स्टाफ",
+    assign: "असाइन",
+    visits: "विज़िट",
+    feedback: "फीडबैक",
+    payments: "पेमेंट"
   }
 };
 

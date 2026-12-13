@@ -1,13 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
+import { Err } from "../components/ui";
 import type { AdminKycPackDto, AdminKycQueueDto, KycDocDto } from "../api/types";
 import { caregiverKind, kycStatus } from "../api/types";
-
-function Err({ error }: { error: string }) {
-  if (!error) return null;
-  return <p className="mb-3 text-sm text-red-600">{error}</p>;
-}
 
 function badgeClass(status: number) {
   if (status === 1) return "bg-emerald-50 text-emerald-800 ring-emerald-200";

@@ -93,6 +93,55 @@ public class LookupService
         return value;
     }
 
+    public static string? OptionalGstin(string? gstin)
+    {
+        var value = (gstin ?? "").Trim();
+        return value.Length == 0 ? null : RequireGstin(value);
+    }
+
+    public static string? OptionalPan(string? pan)
+    {
+        var value = (pan ?? "").Trim();
+        return value.Length == 0 ? null : RequirePan(value);
+    }
+
+    public static string RequireSac(string? sac)
+    {
+        var value = RegexDigits(sac);
+        if (value.Length is < 4 or > 6) throw new AppException("SAC must be 4 to 6 digits (default 9993).");
+        return value;
+    }
+
+    public static string InvoicePrefix(string? prefix)
+    {
+        var value = System.Text.RegularExpressions.Regex.Replace((prefix ?? "").Trim().ToUpperInvariant(), "[^A-Z0-9]", "");
+        if (value.Length == 0) value = "SS";
+        if (value.Length > 8) throw new AppException("Invoice prefix must be up to 8 letters or digits.");
+        return value;
+    }
+
+    public static (decimal Cgst, decimal Sgst, decimal Igst) SplitGst(bool enabled, bool interState, decimal rate)
+    {
+        if (!enabled || rate <= 0) return (0, 0, 0);
+        if (rate > 28) throw new AppException("GST rate cannot be over 28%.");
+        if (interState) return (0, 0, rate);
+        var half = Math.Round(rate / 2m, 2);
+        return (half, rate - half, 0);
+    }
+
+    public static void ApplyAddress(IHasPostalAddress target, ResolvedAddress addr)
+    {
+        target.City = addr.City;
+        target.CountryId = addr.CountryId;
+        target.StateId = addr.StateId;
+        target.DistrictId = addr.DistrictId;
+        target.Pincode = addr.Pincode;
+        target.HouseNumber = addr.HouseNumber;
+        target.Line1 = addr.Line1;
+        target.Line2 = addr.Line2;
+        target.Nearby = addr.Nearby;
+    }
+
     public static string FormatLine(ResolvedAddress a) =>
         string.Join(", ", new[] { a.HouseNumber, a.Line1, a.Line2, a.Nearby, a.City, a.Pincode }.Where(s => !string.IsNullOrWhiteSpace(s)));
 

@@ -11,4 +11,4 @@ Use these only on a local AaoSaharaBane database. Type them on `/login`. They ar
 | Admin | admin@sevasetu.local | Admin@12345 |
 | Elder | elder@sevasetu.local or 9811100007 | Elder@12345 |
 
-Also seeded (agency staff): attendant@sevasetu.local / Caregiver@12345 and attendant2@sevasetu.local / Caregiver@12345.
+Also seeded: attendant@sevasetu.local and attendant2@sevasetu.local / Caregiver@12345 (agency staff); hospnurse@sevasetu.local or 9811100008 / Caregiver@12345 (hospital staff).

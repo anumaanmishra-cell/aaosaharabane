@@ -223,6 +223,14 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
+                    b.Property<bool>("InterState")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("InvoicePrefix")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
+
                     b.Property<string>("LegalName")
                         .HasColumnType("nvarchar(max)");
 
@@ -252,6 +260,9 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<string>("Pincode")
                         .HasMaxLength(6)
                         .HasColumnType("nvarchar(6)");
+
+                    b.Property<int?>("PlaceOfSupplyStateId")
+                        .HasColumnType("int");
 
                     b.Property<string>("Sac")
                         .IsRequired()
@@ -662,6 +673,9 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int?>("HospitalOrgId")
+                        .HasColumnType("int");
+
                     b.Property<string>("HouseNumber")
                         .HasMaxLength(40)
                         .HasColumnType("nvarchar(40)");
@@ -669,6 +683,14 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("IgstPercent")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
+
+                    b.Property<bool>("InterState")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("InvoicePrefix")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
 
                     b.Property<int>("Kind")
                         .HasColumnType("int");
@@ -716,6 +738,9 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasMaxLength(6)
                         .HasColumnType("nvarchar(6)");
 
+                    b.Property<int?>("PlaceOfSupplyStateId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Sac")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -741,6 +766,8 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AgencyId");
+
+                    b.HasIndex("HospitalOrgId");
 
                     b.HasIndex("CountryId");
 
@@ -882,6 +909,9 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("FullName")
                         .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Gender")
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("HouseNumber")
@@ -1184,6 +1214,9 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
+                    b.Property<bool>("InterStateSnapshot")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsCommission")
                         .HasColumnType("bit");
 
@@ -1198,11 +1231,17 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 
+                    b.Property<string>("PanSnapshot")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int?>("PaymentMode")
                         .HasColumnType("int");
 
                     b.Property<int>("PaymentStatus")
                         .HasColumnType("int");
+
+                    b.Property<string>("PlaceOfSupplySnapshot")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime>("PeriodEnd")
                         .HasColumnType("datetime2");
@@ -1356,6 +1395,13 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("EpisodeId")
                         .HasColumnType("int");
+
+                    b.Property<string>("RaterRole")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("RaterUserId")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int>("Stars")
                         .HasColumnType("int");
@@ -1827,6 +1873,11 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasForeignKey("AgencyId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("SevaSetu.Domain.HospitalOrg", "Hospital")
+                        .WithMany()
+                        .HasForeignKey("HospitalOrgId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("SevaSetu.Domain.Country", "Country")
                         .WithMany()
                         .HasForeignKey("CountryId")
@@ -1849,6 +1900,8 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Agency");
+
+                    b.Navigation("Hospital");
 
                     b.Navigation("Country");
 

@@ -19,6 +19,7 @@ import {
   HospitalHome,
   InboxPage
 } from "./pages/AppPages";
+import { OrgAssignPage, OrgFeedbackPage, OrgKycPack, OrgKycQueue, OrgPaymentsPage, OrgStaffPage, OrgVisitsPage } from "./pages/OrgPages";
 
 export default function App() {
   return (
@@ -47,15 +48,61 @@ export default function App() {
             </Route>
           </Route>
           <Route element={<RequireRole role="AgencyAdmin" />}>
-            <Route element={<RoleLayout title="Agency" links={[{ to: "/agency", label: "desk" }, { to: "/agency/inbox", label: "inbox" }, { to: "/agency/gst", label: "gst" }]} />}>
+            <Route
+              element={
+                <RoleLayout
+                  title="Agency"
+                  links={[
+                    { to: "/agency", label: "desk" },
+                    { to: "/agency/inbox", label: "inbox" },
+                    { to: "/agency/staff", label: "staff" },
+                    { to: "/agency/kyc", label: "kyc" },
+                    { to: "/agency/assign", label: "assign" },
+                    { to: "/agency/visits", label: "visits" },
+                    { to: "/agency/feedback", label: "feedback" },
+                    { to: "/agency/payments", label: "payments" },
+                    { to: "/agency/gst", label: "gst" }
+                  ]}
+                />
+              }
+            >
               <Route path="/agency" element={<AgencyHome />} />
               <Route path="/agency/inbox" element={<InboxPage />} />
+              <Route path="/agency/staff" element={<OrgStaffPage />} />
+              <Route path="/agency/kyc" element={<OrgKycQueue base="/agency" />} />
+              <Route path="/agency/kyc/:id" element={<OrgKycPack base="/agency" />} />
+              <Route path="/agency/assign" element={<OrgAssignPage />} />
+              <Route path="/agency/visits" element={<OrgVisitsPage />} />
+              <Route path="/agency/feedback" element={<OrgFeedbackPage />} />
+              <Route path="/agency/payments" element={<OrgPaymentsPage />} />
               <Route path="/agency/gst" element={<GstForm />} />
             </Route>
           </Route>
           <Route element={<RequireRole role="HospitalCoordinator" />}>
-            <Route element={<RoleLayout title="Hospital" links={[{ to: "/hospital", label: "discharge" }]} />}>
+            <Route
+              element={
+                <RoleLayout
+                  title="Hospital"
+                  links={[
+                    { to: "/hospital", label: "discharge" },
+                    { to: "/hospital/staff", label: "staff" },
+                    { to: "/hospital/kyc", label: "kyc" },
+                    { to: "/hospital/assign", label: "assign" },
+                    { to: "/hospital/visits", label: "visits" },
+                    { to: "/hospital/feedback", label: "feedback" },
+                    { to: "/hospital/payments", label: "payments" }
+                  ]}
+                />
+              }
+            >
               <Route path="/hospital" element={<HospitalHome />} />
+              <Route path="/hospital/staff" element={<OrgStaffPage />} />
+              <Route path="/hospital/kyc" element={<OrgKycQueue base="/hospital" />} />
+              <Route path="/hospital/kyc/:id" element={<OrgKycPack base="/hospital" />} />
+              <Route path="/hospital/assign" element={<OrgAssignPage />} />
+              <Route path="/hospital/visits" element={<OrgVisitsPage />} />
+              <Route path="/hospital/feedback" element={<OrgFeedbackPage />} />
+              <Route path="/hospital/payments" element={<OrgPaymentsPage />} />
             </Route>
           </Route>
           <Route element={<RequireRole role="PlatformAdmin" />}>

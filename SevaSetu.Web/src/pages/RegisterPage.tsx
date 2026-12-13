@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { homeFor, useAuth } from "../auth/AuthContext";
 import AddressFields, { emptyAddress, type AddressValue } from "../components/AddressFields";
+import { btnPrimary, fieldClass } from "../components/ui";
 
 interface RoleOption {
   id: number;
@@ -33,6 +34,10 @@ export default function RegisterPage() {
   const [gstin, setGstin] = useState("");
   const [kind, setKind] = useState("1");
   const [address, setAddress] = useState<AddressValue>(emptyAddress);
+  const [age, setAge] = useState("75");
+  const [gender, setGender] = useState("Male");
+  const [conditions, setConditions] = useState("");
+  const [allergies, setAllergies] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -59,7 +64,13 @@ export default function RegisterPage() {
       if (role === "caregiver") Object.assign(payload, { pan, aadhaar, kind: Number(kind), years: 1, hourlyRate: 250, liveInOk: true });
       if (role === "agency") Object.assign(payload, { agencyName: org, legalName: legalName || org, pan, gstin, signerAadhaar: aadhaar });
       if (role === "hospital") Object.assign(payload, { hospitalName: org, legalName: legalName || org, pan, gstin, signerAadhaar: aadhaar });
-      if (role === "elder") payload.aadhaar = aadhaar;
+      if (role === "elder") {
+        payload.aadhaar = aadhaar;
+        payload.age = Number(age);
+        payload.gender = gender;
+        payload.conditions = conditions || null;
+        payload.allergies = allergies || null;
+      }
       const data = await register(path, payload);
       navigate(homeFor(data.role));
     } catch (err) {
@@ -67,12 +78,13 @@ export default function RegisterPage() {
     }
   }
 
-  const field = "w-full rounded-lg border px-3 py-2";
+  const field = fieldClass;
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center p-6">
-      <h1 className="text-2xl font-bold text-brand-700">Join AaoSaharaBane</h1>
-      <form onSubmit={onSubmit} className="mt-4 space-y-3 rounded-xl bg-white p-5 shadow-sm">
+      <h1 className="text-2xl font-semibold text-slate-900">Join AaoSaharaBane</h1>
+      <p className="mt-1 text-sm text-slate-500">Register as family, elder, caregiver, agency, or hospital.</p>
+      <form onSubmit={onSubmit} className="mt-4 space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         {error && <p className="text-sm text-red-600">{error}</p>}
         <select className={field} value={role} onChange={(e) => setRole(e.target.value)} required>
           <option value="">Register as</option>
@@ -109,9 +121,21 @@ export default function RegisterPage() {
           />
         )}
         {orgRole && <input className={field} placeholder="GSTIN" value={gstin} onChange={(e) => setGstin(e.target.value)} required maxLength={15} />}
+        {role === "elder" && (
+          <>
+            <input className={field} placeholder="Age" value={age} onChange={(e) => setAge(e.target.value)} required inputMode="numeric" />
+            <select className={field} value={gender} onChange={(e) => setGender(e.target.value)}>
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+              <option value="Other">Other</option>
+            </select>
+            <input className={field} placeholder="Medical conditions" value={conditions} onChange={(e) => setConditions(e.target.value)} />
+            <input className={field} placeholder="Allergies" value={allergies} onChange={(e) => setAllergies(e.target.value)} />
+          </>
+        )}
         <AddressFields value={address} onChange={setAddress} />
         <input type="password" className={field} placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
-        <button className="w-full rounded-lg bg-brand-600 py-2 text-white">Register</button>
+        <button className={`${btnPrimary} w-full`}>Register</button>
       </form>
       <Link className="mt-4 text-sm text-brand-700" to="/login">
         Back to login

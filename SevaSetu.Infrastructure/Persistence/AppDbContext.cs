@@ -56,12 +56,14 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
             e.HasIndex(x => x.Phone);
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId);
             e.HasOne(x => x.Agency).WithMany(a => a.Staff).HasForeignKey(x => x.AgencyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Hospital).WithMany().HasForeignKey(x => x.HospitalOrgId).OnDelete(DeleteBehavior.Restrict);
             e.Property(x => x.HourlyRate).HasPrecision(18, 2);
             e.Property(x => x.TwelveHourRate).HasPrecision(18, 2);
             e.Property(x => x.LiveInDayRate).HasPrecision(18, 2);
             e.Property(x => x.CgstPercent).HasPrecision(5, 2);
             e.Property(x => x.SgstPercent).HasPrecision(5, 2);
             e.Property(x => x.IgstPercent).HasPrecision(5, 2);
+            e.Property(x => x.InvoicePrefix).HasMaxLength(8);
         });
         builder.Entity<Agency>(e =>
         {
@@ -70,6 +72,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
             e.Property(x => x.CgstPercent).HasPrecision(5, 2);
             e.Property(x => x.SgstPercent).HasPrecision(5, 2);
             e.Property(x => x.IgstPercent).HasPrecision(5, 2);
+            e.Property(x => x.InvoicePrefix).HasMaxLength(8);
         });
         builder.Entity<HospitalCoordinator>().HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId);
         builder.Entity<HospitalPacket>().HasOne(x => x.Episode).WithOne(e => e.HospitalPacket).HasForeignKey<HospitalPacket>(x => x.EpisodeId);

@@ -51,6 +51,7 @@ public static class DbSeeder
         var agencyUser = await EnsureUser("agency@sevasetu.local", "agency@sevasetu.local", "Seva Agency Admin", "9811100005", "Agency@12345", AppRoles.AgencyAdmin);
         var hospitalUser = await EnsureUser("hospital@sevasetu.local", "hospital@sevasetu.local", "Dr. Coordinator", "9811100006", "Hospital@12345", AppRoles.HospitalCoordinator);
         var elderUser = await EnsureUser("elder@sevasetu.local", "9811100007", "Om Prakash Mehra", "9811100007", "Elder@12345", AppRoles.Elder);
+        var hospNurseUser = await EnsureUser("hospnurse@sevasetu.local", "9811100008", "Meera Hospital Nurse", "9811100008", "Caregiver@12345", AppRoles.Caregiver);
 
         if (!await db.Families.AnyAsync(f => f.UserId == familyUser.Id))
             db.Families.Add(new FamilyProfile { UserId = familyUser.Id, Phone = "9811100001", City = "Delhi NCR" });
@@ -67,13 +68,13 @@ public static class DbSeeder
         if (!await db.Branches.AnyAsync())
             db.Branches.Add(new Branch { AgencyId = agency.Id, Name = "South Delhi", City = "Delhi NCR" });
 
-        async Task EnsureCaregiver(ApplicationUser user, CaregiverKind kind, int? agencyId, KycStatus kyc, decimal hourly)
+        async Task EnsureCaregiver(ApplicationUser user, CaregiverKind kind, int? agencyId, KycStatus kyc, decimal hourly, int? hospitalOrgId = null)
         {
             if (await db.Caregivers.AnyAsync(c => c.UserId == user.Id)) return;
             db.Caregivers.Add(new CaregiverProfile
             {
                 UserId = user.Id, Phone = user.PhoneNumber ?? "", City = "Delhi NCR", Kind = kind,
-                AgencyId = agencyId, KycStatus = kyc, HourlyRate = hourly, LiveInDayRate = hourly * 6, Years = 5,
+                AgencyId = agencyId, HospitalOrgId = hospitalOrgId, KycStatus = kyc, HourlyRate = hourly, LiveInDayRate = hourly * 6, Years = 5,
                 Languages = "Hindi, English", LiveInOk = true
             });
         }
@@ -82,6 +83,7 @@ public static class DbSeeder
         await EnsureCaregiver(att1User, CaregiverKind.Attendant, agency.Id, KycStatus.Passed, 220);
         await EnsureCaregiver(att2User, CaregiverKind.Attendant, agency.Id, KycStatus.Passed, 220);
         await EnsureCaregiver(agencyUser, CaregiverKind.Nurse, agency.Id, KycStatus.Passed, 0);
+        await EnsureCaregiver(hospNurseUser, CaregiverKind.Nurse, null, KycStatus.Passed, 350, hospital.Id);
         if (!await db.HospitalCoordinators.AnyAsync(h => h.UserId == hospitalUser.Id))
             db.HospitalCoordinators.Add(new HospitalCoordinator { UserId = hospitalUser.Id, HospitalOrgId = hospital.Id, Phone = "9811100006" });
         await db.SaveChangesAsync();
@@ -90,7 +92,7 @@ public static class DbSeeder
         {
             db.Elders.Add(new Elder
             {
-                FamilyId = family.Id, FullName = "Om Prakash Mehra", Age = 78,
+                FamilyId = family.Id, FullName = "Om Prakash Mehra", Age = 78, Gender = "Male",
                 Address = "12 Green Park", City = "Delhi NCR", Conditions = "Hypertension, mild dementia",
                 EmergencyContact = "9811100001", ConsentHealth = true
             });
@@ -102,6 +104,11 @@ public static class DbSeeder
         {
             elder.UserId = elderUser.Id;
             elder.ConsentPhotos = true;
+            await db.SaveChangesAsync();
+        }
+        if (string.IsNullOrEmpty(elder.Gender))
+        {
+            elder.Gender = "Male";
             await db.SaveChangesAsync();
         }
         var nurse = await db.Caregivers.FirstAsync(c => c.UserId == nurseUser.Id);

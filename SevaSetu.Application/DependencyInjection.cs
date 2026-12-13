@@ -12,6 +12,7 @@ public static class DependencyInjection
         services.AddScoped<AuthService>();
         services.AddScoped<LookupService>();
         services.AddScoped<CareService>();
+        services.AddScoped<CareOrgService>();
         return services;
     }
 }

@@ -12,13 +12,13 @@ public class SevaControllers(CareService care, IConfiguration config) : Controll
 {
     [HttpGet("directory/caregivers")]
     [Authorize]
-    public async Task<ActionResult<List<DirectoryCaregiverDto>>> Caregivers([FromQuery] string? city, [FromQuery] CaregiverKind? kind, CancellationToken ct)
-        => Ok(await care.SearchCaregiversAsync(city, kind, ct));
+    public async Task<ActionResult<List<DirectoryCaregiverDto>>> Caregivers([FromQuery] string? city, [FromQuery] CaregiverKind? kind, [FromQuery] string? q, CancellationToken ct)
+        => Ok(await care.SearchCaregiversAsync(city, kind, q, ct));
 
     [HttpGet("directory/agencies")]
     [Authorize]
-    public async Task<ActionResult<List<DirectoryAgencyDto>>> Agencies([FromQuery] string? city, CancellationToken ct)
-        => Ok(await care.SearchAgenciesAsync(city, ct));
+    public async Task<ActionResult<List<DirectoryAgencyDto>>> Agencies([FromQuery] string? city, [FromQuery] string? q, CancellationToken ct)
+        => Ok(await care.SearchAgenciesAsync(city, q, ct));
 
     [HttpGet("family/elders")]
     [Authorize(Roles = AppRoles.Family)]
@@ -178,9 +178,13 @@ public class SevaControllers(CareService care, IConfiguration config) : Controll
         return Ok();
     }
 
+    [HttpGet("family/sos")]
+    [Authorize(Roles = AppRoles.Family)]
+    public async Task<ActionResult<List<SosEventDto>>> FamilySos(CancellationToken ct) => Ok(await care.FamilySosAsync(ct));
+
     [HttpGet("me/elder")]
     [Authorize(Roles = AppRoles.Elder)]
-    public async Task<ActionResult<ElderDto>> MeElder(CancellationToken ct) => Ok(await care.MyElderAsync(ct));
+    public async Task<ActionResult<ElderMeDto>> MeElder(CancellationToken ct) => Ok(await care.MyElderHomeAsync(ct));
 
     [HttpPost("episodes/{id:int}/invoices")]
     [Authorize]
@@ -217,7 +221,7 @@ public class SevaControllers(CareService care, IConfiguration config) : Controll
     }
 
     [HttpPost("episodes/{id:int}/rate")]
-    [Authorize(Roles = AppRoles.Family)]
+    [Authorize(Roles = $"{AppRoles.Family},{AppRoles.Elder}")]
     public async Task<IActionResult> Rate(int id, RateRequest req, CancellationToken ct)
     {
         await care.RateAsync(id, req, ct);
@@ -240,13 +244,14 @@ public class SevaControllers(CareService care, IConfiguration config) : Controll
     [Authorize(Roles = $"{AppRoles.AgencyAdmin},{AppRoles.Caregiver}")]
     public async Task<ActionResult<GstSettingsRequest>> GetGst(CancellationToken ct) => Ok(await care.GetGstAsync(ct));
 
+    [HttpGet("me/whatsapp-opt-out")]
+    [Authorize]
+    public async Task<ActionResult<WhatsAppOptOutDto>> GetOptOut(CancellationToken ct) => Ok(await care.GetWhatsAppOptOutAsync(ct));
+
     [HttpPut("me/whatsapp-opt-out")]
     [Authorize]
-    public async Task<IActionResult> OptOut([FromQuery] bool optOut, CancellationToken ct)
-    {
-        await care.OptOutWhatsAppAsync(optOut, ct);
-        return Ok();
-    }
+    public async Task<ActionResult<WhatsAppOptOutDto>> OptOut([FromQuery] bool optOut, CancellationToken ct)
+        => Ok(await care.OptOutWhatsAppAsync(optOut, ct));
 
     [HttpPost("me/push")]
     [Authorize]
@@ -266,7 +271,12 @@ public class SevaControllers(CareService care, IConfiguration config) : Controll
 
     [HttpGet("family/export")]
     [Authorize(Roles = AppRoles.Family)]
-    public async Task<IActionResult> Export(CancellationToken ct) => Ok(await care.ExportAsync(ct));
+    public async Task<IActionResult> Export(CancellationToken ct)
+    {
+        var data = await care.ExportAsync(ct);
+        var bytes = FamilyExcel.Workbook(data);
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "aaosaharabane-export.xlsx");
+    }
 
     [HttpGet("admin/kyc")]
     [Authorize(Roles = AppRoles.PlatformAdmin)]

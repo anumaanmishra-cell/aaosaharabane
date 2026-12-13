@@ -84,6 +84,9 @@ public class Agency : IHasPostalAddress
     public decimal SgstPercent { get; set; }
     public decimal IgstPercent { get; set; }
     public bool GstEnabled { get; set; }
+    public bool InterState { get; set; }
+    public int? PlaceOfSupplyStateId { get; set; }
+    public string InvoicePrefix { get; set; } = "SS";
     public decimal HourlyRate { get; set; } = 250m;
     public decimal LiveInDayRate { get; set; } = 1800m;
     public ICollection<Branch> Branches { get; set; } = new List<Branch>();
@@ -104,6 +107,7 @@ public class CaregiverProfile : IHasPostalAddress
     public int Id { get; set; }
     public string UserId { get; set; } = string.Empty;
     public int? AgencyId { get; set; }
+    public int? HospitalOrgId { get; set; }
     public string Phone { get; set; } = string.Empty;
     public string City { get; set; } = "Delhi NCR";
     public CaregiverKind Kind { get; set; }
@@ -138,8 +142,12 @@ public class CaregiverProfile : IHasPostalAddress
     public decimal SgstPercent { get; set; }
     public decimal IgstPercent { get; set; }
     public bool GstEnabled { get; set; }
+    public bool InterState { get; set; }
+    public int? PlaceOfSupplyStateId { get; set; }
+    public string InvoicePrefix { get; set; } = "SS";
     public ApplicationUser User { get; set; } = null!;
     public Agency? Agency { get; set; }
+    public HospitalOrg? Hospital { get; set; }
     public ICollection<KycDocument> Documents { get; set; } = new List<KycDocument>();
 }
 
@@ -205,6 +213,7 @@ public class Elder : IHasPostalAddress
     public string? UserId { get; set; }
     public string FullName { get; set; } = string.Empty;
     public int Age { get; set; }
+    public string? Gender { get; set; }
     public string Address { get; set; } = string.Empty;
     public string City { get; set; } = "Delhi NCR";
     public string? Aadhaar { get; set; }
@@ -406,6 +415,9 @@ public class Invoice
     public decimal CgstSnapshot { get; set; }
     public decimal SgstSnapshot { get; set; }
     public decimal IgstSnapshot { get; set; }
+    public string? PanSnapshot { get; set; }
+    public bool InterStateSnapshot { get; set; }
+    public string? PlaceOfSupplySnapshot { get; set; }
     public PaymentStatus PaymentStatus { get; set; } = PaymentStatus.Unpaid;
     public PaymentMode? PaymentMode { get; set; }
     public bool IsCommission { get; set; }
@@ -418,6 +430,8 @@ public class Rating
     public int EpisodeId { get; set; }
     public int Stars { get; set; }
     public string? Comment { get; set; }
+    public string? RaterUserId { get; set; }
+    public string RaterRole { get; set; } = AppRoles.Family;
     public DateTime At { get; set; } = DateTime.UtcNow;
     public CareEpisode Episode { get; set; } = null!;
 }

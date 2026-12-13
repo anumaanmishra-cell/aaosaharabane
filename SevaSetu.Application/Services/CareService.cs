@@ -63,13 +63,21 @@ public class CareService
         if (_current.Role != AppRoles.PlatformAdmin) throw new AppException("Admin only.", 403);
     }
 
-    public async Task<List<DirectoryCaregiverDto>> SearchCaregiversAsync(string? city, CaregiverKind? kind, CancellationToken ct)
+    public async Task<List<DirectoryCaregiverDto>> SearchCaregiversAsync(string? city, CaregiverKind? kind, string? q, CancellationToken ct)
     {
-        var q = _db.Caregivers.Include(c => c.User).Include(c => c.Agency)
-            .Where(c => c.KycStatus == KycStatus.Passed && c.User.IsActive && c.AgencyId == null);
-        if (!string.IsNullOrWhiteSpace(city)) q = q.Where(c => c.City.Contains(city));
-        if (kind is not null) q = q.Where(c => c.Kind == kind);
-        var list = await q.Take(50).ToListAsync(ct);
+        var listQuery = _db.Caregivers.Include(c => c.User).Include(c => c.Agency)
+            .Where(c => c.KycStatus == KycStatus.Passed && c.User.IsActive && c.AgencyId == null && c.HospitalOrgId == null);
+        if (!string.IsNullOrWhiteSpace(city)) listQuery = listQuery.Where(c => c.City.Contains(city));
+        if (kind is not null) listQuery = listQuery.Where(c => c.Kind == kind);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            listQuery = listQuery.Where(c =>
+                c.User.FullName.Contains(term) ||
+                c.City.Contains(term) ||
+                c.Languages.Contains(term));
+        }
+        var list = await listQuery.Take(50).ToListAsync(ct);
         var cgIds = list.Select(c => c.Id).ToList();
         var assign = await _db.Assignments.Where(a => cgIds.Contains(a.CaregiverId)).ToListAsync(ct);
         var epIds = assign.Select(a => a.EpisodeId).Distinct().ToList();
@@ -83,11 +91,16 @@ public class CareService
         }).ToList();
     }
 
-    public async Task<List<DirectoryAgencyDto>> SearchAgenciesAsync(string? city, CancellationToken ct)
+    public async Task<List<DirectoryAgencyDto>> SearchAgenciesAsync(string? city, string? q, CancellationToken ct)
     {
-        var q = _db.Agencies.AsQueryable();
-        if (!string.IsNullOrWhiteSpace(city)) q = q.Where(a => a.City.Contains(city));
-        return await q.Select(a => new DirectoryAgencyDto(a.Id, a.Name, a.City, a.HourlyRate, a.LiveInDayRate)).Take(50).ToListAsync(ct);
+        var listQuery = _db.Agencies.AsQueryable();
+        if (!string.IsNullOrWhiteSpace(city)) listQuery = listQuery.Where(a => a.City.Contains(city));
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            listQuery = listQuery.Where(a => a.Name.Contains(term) || a.City.Contains(term));
+        }
+        return await listQuery.Select(a => new DirectoryAgencyDto(a.Id, a.Name, a.City, a.HourlyRate, a.LiveInDayRate)).Take(50).ToListAsync(ct);
     }
 
     public async Task<ElderDto> AddElderAsync(ElderRequest req, CancellationToken ct)
@@ -99,6 +112,7 @@ public class CareService
             FamilyId = family.Id,
             FullName = req.FullName.Trim(),
             Age = req.Age,
+            Gender = string.IsNullOrWhiteSpace(req.Gender) ? null : req.Gender.Trim(),
             Address = req.Address.Trim(),
             City = req.City.Trim(),
             Conditions = req.Conditions,
@@ -275,7 +289,7 @@ public class CareService
 
     public async Task<List<ShiftDto>> ShiftsAsync(int? episodeId, CancellationToken ct)
     {
-        var q = _db.Shifts.Include(s => s.Caregiver).ThenInclude(c => c.User).Include(s => s.Episode).ThenInclude(e => e.Elder).AsQueryable();
+        var q = _db.Shifts.Include(s => s.Visit).Include(s => s.Caregiver).ThenInclude(c => c.User).Include(s => s.Episode).ThenInclude(e => e.Elder).AsQueryable();
         if (episodeId is int eid)
         {
             await EnsureEpisodeAccessAsync(eid, ct);
@@ -297,7 +311,18 @@ public class CareService
             q = q.Where(s => s.Caregiver.AgencyId == agency.Id || s.Episode.AgencyId == agency.Id);
         }
         return await q.OrderBy(s => s.SlotStart).Take(100)
-            .Select(s => new ShiftDto(s.Id, s.EpisodeId, s.CaregiverId, s.Caregiver.User.FullName, s.SlotStart, s.SlotEnd, s.Status, s.ReplacementRequestedAt))
+            .Select(s => new ShiftDto(
+                s.Id,
+                s.EpisodeId,
+                s.CaregiverId,
+                s.Caregiver.User.FullName,
+                s.SlotStart,
+                s.SlotEnd,
+                s.Status,
+                s.ReplacementRequestedAt,
+                s.Visit != null ? s.Visit.Status : null,
+                s.Visit != null ? s.Visit.CheckInAt : null,
+                s.Visit != null ? s.Visit.CheckOutAt : null))
             .ToListAsync(ct);
     }
 
@@ -485,6 +510,15 @@ public class CareService
         await _db.SaveChangesAsync(ct);
     }
 
+    public async Task<List<SosEventDto>> FamilySosAsync(CancellationToken ct)
+    {
+        var family = await RequireFamilyAsync(ct);
+        return await _db.SosEvents.Where(s => s.Elder.FamilyId == family.Id)
+            .OrderByDescending(s => s.At).Take(50)
+            .Select(s => new SosEventDto(s.Id, s.ElderId, s.Elder.FullName, s.Ok, s.At))
+            .ToListAsync(ct);
+    }
+
     public async Task<ElderDto> MyElderAsync(CancellationToken ct)
     {
         var id = RequireUser();
@@ -493,19 +527,32 @@ public class CareService
         return MapElder(elder);
     }
 
+    public async Task<ElderMeDto> MyElderHomeAsync(CancellationToken ct)
+    {
+        var elder = await MyElderAsync(ct);
+        var sos = await _db.SosEvents.Where(s => s.ElderId == elder.Id)
+            .OrderByDescending(s => s.At).Take(20)
+            .Select(s => new SosEventDto(s.Id, s.ElderId, elder.FullName, s.Ok, s.At))
+            .ToListAsync(ct);
+        var episodeId = await _db.Episodes.Where(e => e.ElderId == elder.Id && e.Active).OrderByDescending(e => e.Id).Select(e => (int?)e.Id).FirstOrDefaultAsync(ct);
+        return new ElderMeDto(elder, sos, episodeId);
+    }
+
     public async Task<InvoiceDto> IssueInvoiceAsync(int episodeId, IssueInvoiceRequest req, CancellationToken ct)
     {
         var episode = await EnsureEpisodeAccessAsync(episodeId, ct);
         decimal rate;
         int? caregiverId = null;
         int? agencyId = episode.AgencyId;
-        bool gst; string? gstin; string? legal; string sac; decimal cgst, sgst, igst;
+        bool gst; bool inter; string? gstin; string? legal; string? pan; string sac; string prefix; decimal cgst, sgst, igst; int? posId;
         if (agencyId is int aid)
         {
             var agency = await _db.Agencies.FirstAsync(a => a.Id == aid, ct);
             rate = req.LiveIn ? agency.LiveInDayRate : agency.HourlyRate;
             gst = agency.GstEnabled; gstin = agency.Gstin; legal = agency.LegalName; sac = agency.Sac;
+            pan = agency.Pan; prefix = agency.InvoicePrefix; inter = agency.InterState;
             cgst = agency.CgstPercent; sgst = agency.SgstPercent; igst = agency.IgstPercent;
+            posId = agency.PlaceOfSupplyStateId ?? agency.StateId;
         }
         else
         {
@@ -515,8 +562,13 @@ public class CareService
             caregiverId = cg.Id;
             rate = req.LiveIn ? cg.LiveInDayRate : cg.HourlyRate;
             gst = cg.GstEnabled; gstin = cg.Gstin; legal = cg.LegalName; sac = cg.Sac;
+            pan = cg.Pan; prefix = cg.InvoicePrefix; inter = cg.InterState;
             cgst = cg.CgstPercent; sgst = cg.SgstPercent; igst = cg.IgstPercent;
+            posId = cg.PlaceOfSupplyStateId ?? cg.StateId;
         }
+        var place = posId is int sid
+            ? await _db.States.Where(s => s.Id == sid).Select(s => s.Name).FirstOrDefaultAsync(ct)
+            : null;
         var sub = Math.Round(req.HoursOrDays * rate, 2);
         var taxPct = gst ? (igst > 0 ? igst : cgst + sgst) : 0;
         var tax = Math.Round(sub * taxPct / 100m, 2);
@@ -526,11 +578,12 @@ public class CareService
             PeriodStart = req.PeriodStart, PeriodEnd = req.PeriodEnd, HoursOrDays = req.HoursOrDays,
             RateSnapshot = rate, SubTotal = sub, Tax = tax, Total = sub + tax,
             GstEnabledSnapshot = gst, GstinSnapshot = gstin, LegalNameSnapshot = legal, SacSnapshot = sac,
-            CgstSnapshot = cgst, SgstSnapshot = sgst, IgstSnapshot = igst
+            CgstSnapshot = cgst, SgstSnapshot = sgst, IgstSnapshot = igst,
+            PanSnapshot = pan, InterStateSnapshot = inter, PlaceOfSupplySnapshot = place
         };
         _db.Invoices.Add(inv);
         await _db.SaveChangesAsync(ct);
-        inv.Number = $"SS-{IndiaTime.Today:yyyy}-{inv.Id:0000}";
+        inv.Number = $"{LookupService.InvoicePrefix(prefix)}-{IndiaTime.Today:yyyy}-{inv.Id:0000}";
         await _db.SaveChangesAsync(ct);
         return MapInvoice(inv);
     }
@@ -547,7 +600,7 @@ public class CareService
 
     public async Task<List<InvoiceDto>> InvoicesAsync(int? episodeId, CancellationToken ct)
     {
-        var q = _db.Invoices.Include(i => i.Episode).ThenInclude(e => e.Elder).AsQueryable();
+        var q = _db.Invoices.Include(i => i.Episode).ThenInclude(e => e.Elder).ThenInclude(e => e.Family).ThenInclude(f => f.User).AsQueryable();
         if (episodeId is int eid)
         {
             await EnsureEpisodeAccessAsync(eid, ct);
@@ -558,7 +611,9 @@ public class CareService
             var family = await RequireFamilyAsync(ct);
             q = q.Where(i => i.Episode.Elder.FamilyId == family.Id);
         }
-        return await q.OrderByDescending(i => i.Id).Take(50).Select(i => MapInvoice(i)).ToListAsync(ct);
+        return await q.OrderByDescending(i => i.Id).Take(50)
+            .Select(i => new InvoiceDto(i.Id, i.Number, i.Total, i.Tax, i.PaymentStatus, i.PaymentMode, i.GstEnabledSnapshot, i.IssuedAt, i.IsCommission, i.Episode.Elder.FullName, i.Episode.Elder.Family.User.FullName))
+            .ToListAsync(ct);
     }
 
     public async Task<string> InvoiceHtmlAsync(int id, CancellationToken ct)
@@ -568,13 +623,13 @@ public class CareService
         await EnsureEpisodeAccessAsync(inv.EpisodeId, ct);
         var culture = System.Globalization.CultureInfo.GetCultureInfo("en-IN");
         var taxNote = inv.GstEnabledSnapshot
-            ? $"GSTIN {inv.GstinSnapshot} · SAC {inv.SacSnapshot} · tax ₹{inv.Tax.ToString("N2", culture)}"
-            : "AaoSaharaBane home-care bill. This is a record of the fee. No tax is charged on this invoice.";
+            ? $"GSTIN {inv.GstinSnapshot} · PAN {inv.PanSnapshot} · SAC {inv.SacSnapshot} · {(inv.InterStateSnapshot ? "IGST" : "CGST+SGST")} {inv.Tax.ToString("N2", culture)} · Place of supply {inv.PlaceOfSupplySnapshot}"
+            : "Bill of supply. AaoSaharaBane home-care fee. GST is not charged on this bill.";
         var payment = inv.PaymentStatus == PaymentStatus.Paid
             ? $"Paid · {(inv.PaymentMode == PaymentMode.Upi ? "UPI" : "Cash")}"
             : "Unpaid";
         return $"<!DOCTYPE html><html><head><meta charset=\"utf-8\"/><title>{inv.Number}</title></head><body>" +
-               $"<h1>AaoSaharaBane {(inv.GstEnabledSnapshot ? "TAX INVOICE" : "INVOICE")}</h1>" +
+               $"<h1>AaoSaharaBane {(inv.GstEnabledSnapshot ? "TAX INVOICE" : "BILL OF SUPPLY")}</h1>" +
                $"<p>{taxNote}</p><p>{inv.Number} · {payment}</p>" +
                $"<p>Bill to: {inv.Episode.Elder.Family.User.FullName} · Elder: {inv.Episode.Elder.FullName}</p>" +
                $"<p>From: {inv.LegalNameSnapshot ?? "AaoSaharaBane caregiver"}</p>" +
@@ -601,29 +656,80 @@ public class CareService
 
     public async Task RateAsync(int episodeId, RateRequest req, CancellationToken ct)
     {
-        var family = await RequireFamilyAsync(ct);
-        var e = await _db.Episodes.Include(x => x.Elder).FirstOrDefaultAsync(x => x.Id == episodeId && x.Elder.FamilyId == family.Id, ct)
+        var e = await _db.Episodes.Include(x => x.Elder).FirstOrDefaultAsync(x => x.Id == episodeId, ct)
             ?? throw new AppException("Episode not found.", 404);
-        if (e.StartDate.Date > IndiaTime.Today.AddDays(-7))
-            throw new AppException("Rate after 7 days of care.");
+        if (_current.Role == AppRoles.Family)
+        {
+            var family = await RequireFamilyAsync(ct);
+            if (e.Elder.FamilyId != family.Id) throw new AppException("Episode not found.", 404);
+        }
+        else if (_current.Role == AppRoles.Elder)
+        {
+            var elder = await MyElderAsync(ct);
+            if (e.ElderId != elder.Id) throw new AppException("Episode not found.", 404);
+        }
+        else throw new AppException("Family or elder login required.", 403);
+        if (e.StartDate.Date > IndiaTime.Today)
+            throw new AppException("Rate after care has started.");
         if (req.Stars is < 1 or > 5) throw new AppException("Stars must be 1 to 5.");
-        _db.Ratings.Add(new Rating { EpisodeId = episodeId, Stars = req.Stars, Comment = req.Comment });
+        var userId = RequireUser();
+        var existing = await _db.Ratings.FirstOrDefaultAsync(r => r.EpisodeId == episodeId && r.RaterUserId == userId, ct);
+        if (existing is not null)
+        {
+            existing.Stars = req.Stars;
+            existing.Comment = req.Comment;
+            existing.At = DateTime.UtcNow;
+        }
+        else
+            _db.Ratings.Add(new Rating { EpisodeId = episodeId, Stars = req.Stars, Comment = req.Comment, RaterUserId = userId, RaterRole = _current.Role ?? AppRoles.Family });
         await _db.SaveChangesAsync(ct);
     }
 
     public async Task SetGstAsync(GstSettingsRequest req, CancellationToken ct)
     {
+        var gstin = req.GstEnabled ? LookupService.RequireGstin(req.Gstin) : LookupService.OptionalGstin(req.Gstin);
+        var pan = req.GstEnabled ? LookupService.RequirePan(req.Pan) : LookupService.OptionalPan(req.Pan);
+        var sac = LookupService.RequireSac(string.IsNullOrWhiteSpace(req.Sac) ? "9993" : req.Sac);
+        var prefix = LookupService.InvoicePrefix(req.InvoicePrefix);
+        var rate = req.GstRatePercent > 0 ? req.GstRatePercent : req.CgstPercent + req.SgstPercent + req.IgstPercent;
+        if (rate <= 0) rate = 18;
+        var split = LookupService.SplitGst(req.GstEnabled, req.InterState, rate);
+        if (req.GstEnabled && req.PlaceOfSupplyStateId is null)
+            throw new AppException("Choose place of supply (state).");
+        if (req.PlaceOfSupplyStateId is int sid && !await _db.States.AnyAsync(s => s.Id == sid, ct))
+            throw new AppException("Place of supply is not a valid state.");
+
         if (_current.Role == AppRoles.AgencyAdmin)
         {
             var agency = await RequireAgencyAsync(ct);
-            agency.GstEnabled = req.GstEnabled; agency.Gstin = req.Gstin; agency.LegalName = req.LegalName;
-            agency.Address = req.Address; agency.CgstPercent = req.CgstPercent; agency.SgstPercent = req.SgstPercent; agency.IgstPercent = req.IgstPercent;
+            agency.GstEnabled = req.GstEnabled;
+            agency.Gstin = gstin;
+            agency.LegalName = req.LegalName;
+            agency.Address = req.Address;
+            agency.Pan = pan;
+            agency.Sac = sac;
+            agency.InterState = req.InterState;
+            agency.CgstPercent = split.Cgst;
+            agency.SgstPercent = split.Sgst;
+            agency.IgstPercent = split.Igst;
+            agency.PlaceOfSupplyStateId = req.PlaceOfSupplyStateId;
+            agency.InvoicePrefix = prefix;
         }
         else
         {
             var cg = await RequireCaregiverAsync(ct);
-            cg.GstEnabled = req.GstEnabled; cg.Gstin = req.Gstin; cg.LegalName = req.LegalName;
-            cg.Address = req.Address; cg.CgstPercent = req.CgstPercent; cg.SgstPercent = req.SgstPercent; cg.IgstPercent = req.IgstPercent;
+            cg.GstEnabled = req.GstEnabled;
+            cg.Gstin = gstin;
+            cg.LegalName = req.LegalName;
+            cg.Address = req.Address;
+            cg.Pan = pan;
+            cg.Sac = sac;
+            cg.InterState = req.InterState;
+            cg.CgstPercent = split.Cgst;
+            cg.SgstPercent = split.Sgst;
+            cg.IgstPercent = split.Igst;
+            cg.PlaceOfSupplyStateId = req.PlaceOfSupplyStateId;
+            cg.InvoicePrefix = prefix;
         }
         await _db.SaveChangesAsync(ct);
     }
@@ -633,17 +739,38 @@ public class CareService
         if (_current.Role == AppRoles.AgencyAdmin)
         {
             var agency = await RequireAgencyAsync(ct);
-            return new GstSettingsRequest(agency.GstEnabled, agency.Gstin, agency.LegalName, agency.Address, agency.CgstPercent, agency.SgstPercent, agency.IgstPercent);
+            return MapGst(agency.GstEnabled, agency.Gstin, agency.LegalName, agency.Address, agency.Pan, agency.Sac,
+                agency.InterState, agency.CgstPercent, agency.SgstPercent, agency.IgstPercent,
+                agency.PlaceOfSupplyStateId ?? agency.StateId, agency.InvoicePrefix);
         }
         var cg = await RequireCaregiverAsync(ct);
-        return new GstSettingsRequest(cg.GstEnabled, cg.Gstin, cg.LegalName, cg.Address, cg.CgstPercent, cg.SgstPercent, cg.IgstPercent);
+        return MapGst(cg.GstEnabled, cg.Gstin, cg.LegalName, cg.Address, cg.Pan, cg.Sac,
+            cg.InterState, cg.CgstPercent, cg.SgstPercent, cg.IgstPercent,
+            cg.PlaceOfSupplyStateId ?? cg.StateId, cg.InvoicePrefix);
     }
 
-    public async Task OptOutWhatsAppAsync(bool optOut, CancellationToken ct)
+    private static GstSettingsRequest MapGst(
+        bool enabled, string? gstin, string? legal, string? address, string? pan, string sac,
+        bool inter, decimal cgst, decimal sgst, decimal igst, int? placeId, string prefix)
+    {
+        inter = inter || (igst > 0 && cgst == 0);
+        var rate = inter ? igst : cgst + sgst;
+        if (rate <= 0) rate = 18;
+        return new GstSettingsRequest(enabled, gstin, legal, address, pan, sac, inter, rate, placeId, prefix, cgst, sgst, igst);
+    }
+
+    public async Task<WhatsAppOptOutDto> GetWhatsAppOptOutAsync(CancellationToken ct)
+    {
+        var user = await _users.FindByIdAsync(RequireUser()) ?? throw new AppException("User not found.", 404);
+        return new WhatsAppOptOutDto(user.WhatsAppOptOut);
+    }
+
+    public async Task<WhatsAppOptOutDto> OptOutWhatsAppAsync(bool optOut, CancellationToken ct)
     {
         var user = await _users.FindByIdAsync(RequireUser()) ?? throw new AppException("User not found.", 404);
         user.WhatsAppOptOut = optOut;
         await _users.UpdateAsync(user);
+        return new WhatsAppOptOutDto(user.WhatsAppOptOut);
     }
 
     public async Task SubscribePushAsync(PushSubscribeRequest req, CancellationToken ct)
@@ -688,7 +815,7 @@ public class CareService
         var cg = await RequireCaregiverAsync(ct);
         var docs = await _db.KycDocuments.Where(d => d.CaregiverId == cg.Id).OrderByDescending(d => d.Id)
             .Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType)).ToListAsync(ct);
-        return new MyKycDto(cg.Id, cg.KycStatus, cg.KycReason, cg.AgencyId != null, docs);
+        return new MyKycDto(cg.Id, cg.KycStatus, cg.KycReason, cg.AgencyId != null || cg.HospitalOrgId != null, docs);
     }
 
     public async Task<AdminKycPackDto> AdminKycPackAsync(int caregiverId, CancellationToken ct)
@@ -711,7 +838,18 @@ public class CareService
     {
         var row = await _db.KycDocuments.Include(d => d.Caregiver).FirstOrDefaultAsync(d => d.Id == id, ct)
             ?? throw new AppException("Document not found.", 404);
-        if (_current.Role != AppRoles.PlatformAdmin)
+        if (_current.Role == AppRoles.PlatformAdmin) { }
+        else if (_current.Role == AppRoles.AgencyAdmin)
+        {
+            var agency = await RequireAgencyAsync(ct);
+            if (row.Caregiver.AgencyId != agency.Id) throw new AppException("Document not found.", 404);
+        }
+        else if (_current.Role == AppRoles.HospitalCoordinator)
+        {
+            var h = await RequireHospitalAsync(ct);
+            if (row.Caregiver.HospitalOrgId != h.HospitalOrgId) throw new AppException("Document not found.", 404);
+        }
+        else
         {
             var cg = await RequireCaregiverAsync(ct);
             if (row.CaregiverId != cg.Id) throw new AppException("Document not found.", 404);
@@ -757,15 +895,21 @@ public class CareService
             a.At)).ToList();
     }
 
-    public async Task<object> ExportAsync(CancellationToken ct)
+    public async Task<FamilyExportDto> ExportAsync(CancellationToken ct)
     {
         var family = await RequireFamilyAsync(ct);
         var elders = await _db.Elders.Where(e => e.FamilyId == family.Id).ToListAsync(ct);
+        var elderDtos = elders.Select(MapElder).ToList();
         var ids = elders.Select(e => e.Id).ToList();
-        var episodes = await _db.Episodes.Where(e => ids.Contains(e.ElderId)).ToListAsync(ct);
+        var episodes = await _db.Episodes.Include(e => e.Elder).Where(e => ids.Contains(e.ElderId)).ToListAsync(ct);
+        var episodeDtos = episodes
+            .Select(e => new EpisodeDto(e.Id, e.ElderId, e.Elder.FullName, e.AgencyId, e.PlanTemplate, e.PlanNotes, e.Active, e.StartDate))
+            .ToList();
         var eids = episodes.Select(e => e.Id).ToList();
-        var logs = await _db.CareLogs.Where(l => eids.Contains(l.EpisodeId)).ToListAsync(ct);
-        return new { elders, episodes, logs };
+        var logs = await _db.CareLogs.Where(l => eids.Contains(l.EpisodeId))
+            .Select(l => new CareLogDto(l.Id, l.LogDate, l.ComfortScore, l.Meals, l.Mobility, l.Note))
+            .ToListAsync(ct);
+        return new FamilyExportDto(elderDtos, episodeDtos, logs);
     }
 
     public async Task AddBranchAsync(BranchRequest req, CancellationToken ct)
@@ -785,7 +929,7 @@ public class CareService
     {
         var agency = await RequireAgencyAsync(ct);
         return await _db.Caregivers.Include(c => c.User).Where(c => c.AgencyId == agency.Id)
-            .Select(c => new StaffDto(c.Id, c.User.FullName, c.Kind, c.KycStatus)).ToListAsync(ct);
+            .Select(c => new StaffDto(c.Id, c.User.FullName, c.Kind, c.KycStatus, c.Phone)).ToListAsync(ct);
     }
 
     public async Task<OccupancyDto> OccupancyAsync(CancellationToken ct)
@@ -880,7 +1024,8 @@ public class CareService
     {
         await EnsureEpisodeAccessAsync(episodeId, ct);
         return await _db.Ratings.Where(r => r.EpisodeId == episodeId)
-            .Select(r => new RatingDto(r.Stars, r.Comment)).ToListAsync(ct);
+            .OrderByDescending(r => r.At)
+            .Select(r => new RatingDto(r.Stars, r.Comment, r.RaterRole, null, r.At)).ToListAsync(ct);
     }
 
     public async Task HospitalStartAsync(HospitalPacketRequest req, CancellationToken ct)
@@ -898,7 +1043,11 @@ public class CareService
             episode.HospitalPacket.FollowUpOn = req.FollowUpOn;
         }
         if (req.CaregiverId is int cid)
-            await AssignAndShiftAsync(episode.Id, cid, DateTime.UtcNow, DateTime.UtcNow.AddHours(12), ct);
+        {
+            var staff = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == cid && c.HospitalOrgId == h.HospitalOrgId && c.KycStatus == KycStatus.Passed, ct)
+                ?? throw new AppException("Choose a KYC-passed caregiver from this hospital.");
+            await AssignAndShiftAsync(episode.Id, staff.Id, DateTime.UtcNow, DateTime.UtcNow.AddHours(12), ct);
+        }
         await _db.SaveChangesAsync(ct);
     }
 
@@ -964,13 +1113,18 @@ public class CareService
             var h = await RequireHospitalAsync(ct);
             if (e.HospitalOrgId != h.HospitalOrgId) throw new AppException("Episode not found.", 404);
         }
+        else if (_current.Role == AppRoles.Elder)
+        {
+            var elder = await MyElderAsync(ct);
+            if (e.ElderId != elder.Id) throw new AppException("Episode not found.", 404);
+        }
         else if (_current.Role != AppRoles.PlatformAdmin && _current.Role != AppRoles.AgencyAdmin)
             throw new AppException("Episode not found.", 404);
         return e;
     }
 
     private static ElderDto MapElder(Elder e) =>
-        new(e.Id, e.FullName, e.Age, e.Address, e.City, e.Conditions, e.Allergies, e.EmergencyContact, e.ConsentHealth, e.ConsentPhotos);
+        new(e.Id, e.FullName, e.Age, e.Gender, e.Address, e.City, e.Conditions, e.Allergies, e.EmergencyContact, e.ConsentHealth, e.ConsentPhotos);
 
     private static CareRequestDto MapRequest(CareRequest r, string elderName) =>
         new(r.Id, r.ElderId, elderName, r.CaregiverId, r.AgencyId, r.Mode, r.StartAt, r.EndAt, r.Notes, r.Status, r.InstantBook);

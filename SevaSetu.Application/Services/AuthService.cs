@@ -143,9 +143,12 @@ public class AuthService
             FamilyId = family.Id,
             UserId = user.Id,
             FullName = req.FullName.Trim(),
-            Age = 0,
+            Age = req.Age < 0 ? 0 : req.Age,
+            Gender = string.IsNullOrWhiteSpace(req.Gender) ? null : req.Gender.Trim(),
             Address = LookupService.FormatLine(addr),
             Aadhaar = aadhaar,
+            Conditions = req.Conditions,
+            Allergies = req.Allergies,
             EmergencyContact = phone,
             ConsentHealth = true
         };

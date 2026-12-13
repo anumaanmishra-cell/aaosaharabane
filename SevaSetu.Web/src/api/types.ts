@@ -14,10 +14,28 @@ export interface ElderDto {
   id: number;
   fullName: string;
   age: number;
+  gender?: string | null;
   address: string;
   city: string;
   conditions?: string | null;
+  allergies?: string | null;
+  emergencyContact?: string | null;
   consentHealth: boolean;
+  consentPhotos: boolean;
+}
+
+export interface SosEventDto {
+  id: number;
+  elderId: number;
+  elderName: string;
+  ok: boolean;
+  at: string;
+}
+
+export interface ElderMeDto {
+  elder: ElderDto;
+  sos: SosEventDto[];
+  episodeId?: number | null;
 }
 
 export interface DirectoryCaregiverDto {
@@ -74,6 +92,9 @@ export interface ShiftDto {
   slotEnd: string;
   status: number;
   replacementRequestedAt?: string | null;
+  visitStatus?: number | null;
+  checkInAt?: string | null;
+  checkOutAt?: string | null;
 }
 
 export interface CareLogDto {
@@ -127,6 +148,8 @@ export interface InvoiceDto {
   gstEnabledSnapshot: boolean;
   issuedAt: string;
   isCommission: boolean;
+  elderName?: string | null;
+  familyName?: string | null;
 }
 
 export interface KycDocDto {
@@ -188,6 +211,14 @@ export interface AuditDto {
   elderName?: string | null;
   action: string;
   at: string;
+}
+
+export interface StaffDto {
+  id: number;
+  fullName: string;
+  kind: number;
+  kycStatus: number;
+  phone?: string | null;
 }
 
 export const kycStatus = ["Pending", "Passed", "Failed"];

@@ -15,7 +15,7 @@ public record RegisterFamilyRequest(string FullName, string Phone, string Passwo
 public record RegisterCaregiverRequest(string FullName, string Phone, string Password, AddressInput Address, string Pan, string Aadhaar, CaregiverKind Kind, int Years, string? Languages, string? Gender, decimal HourlyRate, bool LiveInOk);
 public record RegisterAgencyRequest(string FullName, string Phone, string Password, string AgencyName, string LegalName, AddressInput Address, string Pan, string Gstin, string SignerAadhaar);
 public record RegisterHospitalRequest(string FullName, string Phone, string Password, string HospitalName, string LegalName, AddressInput Address, string Pan, string Gstin, string SignerAadhaar);
-public record RegisterElderRequest(string FullName, string Phone, string Password, AddressInput Address, string Aadhaar);
+public record RegisterElderRequest(string FullName, string Phone, string Password, AddressInput Address, string Aadhaar, int Age, string? Gender, string? Conditions, string? Allergies);
 
 public record KycDecisionRequest(KycStatus Status, string? Reason);
 public record KycDocDto(int Id, string Kind, string Label, string? ContentType);
@@ -51,14 +51,16 @@ public record DisableUserRequest(string UserId, bool IsActive);
 public record DirectoryCaregiverDto(int Id, string FullName, string City, CaregiverKind Kind, string Languages, string? Gender, decimal HourlyRate, decimal LiveInDayRate, bool LiveInOk, double? Rating, int? AgencyId, string? AgencyName);
 public record DirectoryAgencyDto(int Id, string Name, string City, decimal HourlyRate, decimal LiveInDayRate);
 
-public record ElderDto(int Id, string FullName, int Age, string Address, string City, string? Conditions, string? Allergies, string? EmergencyContact, bool ConsentHealth, bool ConsentPhotos);
-public record ElderRequest(string FullName, int Age, string Address, string City, string? Conditions, string? Allergies, string? EmergencyContact, bool ConsentHealth, bool ConsentPhotos);
+public record ElderDto(int Id, string FullName, int Age, string? Gender, string Address, string City, string? Conditions, string? Allergies, string? EmergencyContact, bool ConsentHealth, bool ConsentPhotos);
+public record ElderRequest(string FullName, int Age, string? Gender, string Address, string City, string? Conditions, string? Allergies, string? EmergencyContact, bool ConsentHealth, bool ConsentPhotos);
+public record SosEventDto(int Id, int ElderId, string ElderName, bool Ok, DateTime At);
+public record ElderMeDto(ElderDto Elder, List<SosEventDto> Sos, int? EpisodeId);
 
 public record CareRequestDto(int Id, int ElderId, string ElderName, int? CaregiverId, int? AgencyId, CareMode Mode, DateTime StartAt, DateTime EndAt, string? Notes, RequestStatus Status, bool InstantBook);
 public record CreateCareRequest(int ElderId, int? CaregiverId, int? AgencyId, CareMode Mode, DateTime StartAt, DateTime EndAt, string? Notes, string? Preferences, bool InstantBook);
 
 public record EpisodeDto(int Id, int ElderId, string ElderName, int? AgencyId, string PlanTemplate, string? PlanNotes, bool Active, DateTime StartDate);
-public record ShiftDto(int Id, int EpisodeId, int CaregiverId, string CaregiverName, DateTime SlotStart, DateTime SlotEnd, ShiftStatus Status, DateTime? ReplacementRequestedAt);
+public record ShiftDto(int Id, int EpisodeId, int CaregiverId, string CaregiverName, DateTime SlotStart, DateTime SlotEnd, ShiftStatus Status, DateTime? ReplacementRequestedAt, VisitStatus? VisitStatus, DateTime? CheckInAt, DateTime? CheckOutAt);
 public record CalendarBlockDto(int Id, DateTime StartAt, DateTime EndAt);
 public record PhotoDto(int Id, string Kind, string Url, DateTime At);
 public record ConsumableDto(int Id, int ElderId, string Item, int Quantity, DateTime At);
@@ -69,14 +71,22 @@ public record VitalDto(int Id, DateTime LogDate, decimal? Systolic, decimal? Dia
 public record AdlDto(int Id, DateTime At, string Activity);
 public record MarDto(int Id, string Drug, string Dose, DateTime ScheduledAt, MarStatus Status, string? WitnessName);
 public record IncidentDto(int Id, IncidentKind Kind, string Note, DateTime At);
-public record InvoiceDto(int Id, string Number, decimal Total, decimal Tax, PaymentStatus PaymentStatus, PaymentMode? PaymentMode, bool GstEnabledSnapshot, DateTime IssuedAt, bool IsCommission);
+public record InvoiceDto(int Id, string Number, decimal Total, decimal Tax, PaymentStatus PaymentStatus, PaymentMode? PaymentMode, bool GstEnabledSnapshot, DateTime IssuedAt, bool IsCommission, string? ElderName = null, string? FamilyName = null);
 public record HospitalPacketDto(string Diagnosis, string Meds, DateTime? FollowUpOn);
 public record BranchDto(int Id, string Name, string City);
-public record StaffDto(int Id, string FullName, CaregiverKind Kind, KycStatus KycStatus);
+public record StaffDto(int Id, string FullName, CaregiverKind Kind, KycStatus KycStatus, string? Phone = null);
 public record OccupancyDto(int HoursRostered, int HoursBilled);
 public record AuditDto(int Id, string UserId, string UserName, int? ElderId, string? ElderName, string Action, DateTime At);
-public record RatingDto(int Stars, string? Comment);
+public record RatingDto(int Stars, string? Comment, string? RaterRole = null, string? RaterName = null, DateTime? At = null);
+public record OrgElderPickDto(int Id, string FullName, int Age, string City, int FamilyId, string FamilyName);
+public record OrgFamilyPickDto(int Id, string FullName, string Phone, List<OrgElderPickDto> Elders);
+public record OrgAssignRequest(int ElderId, int CaregiverId, DateTime StartAt, DateTime EndAt);
+public record OrgVisitDto(int Id, int ShiftId, string ElderName, string FamilyName, string CaregiverName, DateTime SlotStart, DateTime SlotEnd, VisitStatus Status, DateTime? CheckInAt, DateTime? CheckOutAt, string? Note);
+public record OrgFeedbackDto(int Id, int Stars, string? Comment, string RaterRole, string RaterName, string ElderName, string CaregiverName, DateTime At);
+public record OrgStaffCreatedDto(int CaregiverId, string FullName, string Phone);
 public record SosDto(int ElderId, bool Ok);
+public record WhatsAppOptOutDto(bool OptOut);
+public record FamilyExportDto(List<ElderDto> Elders, List<EpisodeDto> Episodes, List<CareLogDto> Logs);
 
 public record SaveCareLogRequest(int ComfortScore, string? Meals, string? Mobility, string? Note);
 public record SaveVitalRequest(decimal? Systolic, decimal? Diastolic, decimal? Pulse, decimal? TempC, decimal? Sugar);
@@ -92,6 +102,19 @@ public record PushSubscribeRequest(string Endpoint, string P256dh, string Auth);
 public record RateRequest(int Stars, string? Comment);
 public record ConsumableRequest(int ElderId, string Item, int Quantity);
 public record HospitalPacketRequest(int ElderId, string Diagnosis, string Meds, DateTime? FollowUpOn, int? AgencyId, int? CaregiverId);
-public record GstSettingsRequest(bool GstEnabled, string? Gstin, string? LegalName, string? Address, decimal CgstPercent, decimal SgstPercent, decimal IgstPercent);
+public record GstSettingsRequest(
+    bool GstEnabled,
+    string? Gstin,
+    string? LegalName,
+    string? Address,
+    string? Pan,
+    string Sac,
+    bool InterState,
+    decimal GstRatePercent,
+    int? PlaceOfSupplyStateId,
+    string? InvoicePrefix,
+    decimal CgstPercent = 0,
+    decimal SgstPercent = 0,
+    decimal IgstPercent = 0);
 public record BranchRequest(string Name, string City);
 public record CheckInRequest(string? Note);
