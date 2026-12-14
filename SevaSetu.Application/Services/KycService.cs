@@ -1,0 +1,713 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using SevaSetu.Application.Common;
+using SevaSetu.Application.Dtos;
+
+namespace SevaSetu.Application.Services;
+
+public class KycService
+{
+    private readonly IKycStore _db;
+    private readonly CareAccess _access;
+    private readonly UserManager<ApplicationUser> _users;
+    private readonly IPhotoStore _photos;
+    private readonly IIdentityCheck _identity;
+
+    public KycService(IKycStore db, CareAccess access, UserManager<ApplicationUser> users, IPhotoStore photos, IIdentityCheck identity)
+    {
+        _db = db;
+        _access = access;
+        _users = users;
+        _photos = photos;
+        _identity = identity;
+    }
+
+    public async Task SetKycAsync(int caregiverId, KycDecisionRequest req, CancellationToken ct)
+    {
+        _access.RequireAdmin();
+        var cg = await _db.Caregivers.Include(c => c.Documents).Include(c => c.Education).Include(c => c.Experience)
+            .FirstOrDefaultAsync(c => c.Id == caregiverId && c.AgencyId == null, ct)
+            ?? throw new AppException("Not found.", 404);
+        if (req.Status is not (KycStatus.Passed or KycStatus.Failed))
+            throw new AppException("Use Pass or Fail.");
+        if (req.Status == KycStatus.Failed && string.IsNullOrWhiteSpace(req.Reason))
+            throw new AppException("Write a reason when KYC fails.");
+        if (req.Status == KycStatus.Passed)
+            AssertPassCaregiver(cg);
+        cg.KycStatus = req.Status;
+        cg.KycReason = req.Status == KycStatus.Failed ? req.Reason!.Trim() : null;
+        await _db.SaveChangesAsync(ct);
+        await _access.AuditAsync(req.Status == KycStatus.Passed ? "kyc.pass" : "kyc.fail", null, ct);
+    }
+
+    public async Task<List<AdminKycQueueDto>> KycQueueAsync(int skip, int take, CancellationToken ct)
+    {
+        _access.RequireAdmin();
+        take = Math.Clamp(take, 1, 100);
+        skip = Math.Max(0, skip);
+        return await _db.Caregivers.AsNoTracking()
+            .Where(c => c.AgencyId == null && c.HospitalOrgId == null && c.KycStatus == KycStatus.Pending)
+            .OrderBy(c => c.Id)
+            .Skip(skip).Take(take)
+            .Select(c => new AdminKycQueueDto(c.Id, c.User.FullName, c.Phone, c.City, c.Kind, c.Documents.Count()))
+            .ToListAsync(ct);
+    }
+
+    public async Task<MyKycDto> MyKycAsync(CancellationToken ct)
+    {
+        var cg = await _access.RequireCaregiverAsync(ct);
+        var docs = await _db.KycDocuments.Where(d => d.CaregiverId == cg.Id).OrderByDescending(d => d.Id)
+            .Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType, false)).ToListAsync(ct);
+        var education = await _db.CaregiverEducations.AsNoTracking().Where(e => e.CaregiverId == cg.Id)
+            .OrderByDescending(e => e.Id)
+            .Select(e => new EducationDto(e.Id, e.Qualification, e.Institute, e.YearCompleted, e.DocumentId, e.DetailsMatch))
+            .ToListAsync(ct);
+        var experience = await _db.CaregiverExperiences.AsNoTracking().Where(e => e.CaregiverId == cg.Id)
+            .OrderByDescending(e => e.Id)
+            .Select(e => new ExperienceDto(e.Id, e.Employer, e.RoleTitle, e.StartedOn, e.EndedOn, e.DocumentId, e.DetailsMatch))
+            .ToListAsync(ct);
+        return new MyKycDto(
+            cg.Id, cg.KycStatus, cg.KycReason, cg.AgencyId != null || cg.HospitalOrgId != null, docs,
+            cg.Kind, LookupService.DisplayAadhaar(cg.Aadhaar.Last4), cg.Aadhaar.VerifiedAt, cg.Aadhaar.Source, cg.Aadhaar.VerifiedName,
+            cg.CouncilName, cg.CouncilNumber, cg.CouncilExpiry, cg.Nuid, education, experience);
+    }
+
+    public async Task<AdminKycPackDto> AdminKycPackAsync(int caregiverId, CancellationToken ct)
+    {
+        _access.RequireAdmin();
+        var cg = await _db.Caregivers.Include(c => c.User).Include(c => c.Documents)
+            .Include(c => c.Education).Include(c => c.Experience)
+            .Include(c => c.Country).Include(c => c.State).Include(c => c.District)
+            .FirstOrDefaultAsync(c => c.Id == caregiverId && c.AgencyId == null && c.HospitalOrgId == null, ct)
+            ?? throw new AppException("Not found.", 404);
+        var docs = cg.Documents.OrderByDescending(d => d.Id).Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType, false)).ToList();
+        return MapKycPack(cg, docs);
+    }
+
+    public async Task<(Stream Content, string ContentType, string FileName)> OpenKycDocumentAsync(int id, CancellationToken ct)
+    {
+        var row = await _db.KycDocuments.Include(d => d.Caregiver).FirstOrDefaultAsync(d => d.Id == id, ct)
+            ?? throw new AppException("Document not found.", 404);
+        if (_access.Current.Role == AppRoles.PlatformAdmin) { }
+        else if (_access.Current.Role == AppRoles.AgencyAdmin)
+        {
+            var agency = await _access.RequireAgencyAsync(ct);
+            if (row.Caregiver.AgencyId != agency.Id) throw new AppException("Document not found.", 404);
+        }
+        else if (_access.Current.Role == AppRoles.HospitalCoordinator)
+        {
+            var h = await _access.RequireHospitalAsync(ct);
+            if (row.Caregiver.HospitalOrgId != h.HospitalOrgId) throw new AppException("Document not found.", 404);
+        }
+        else if (_access.Current.Role == AppRoles.Caregiver)
+        {
+            var cg = await _access.RequireCaregiverAsync(ct);
+            if (row.CaregiverId != cg.Id) throw new AppException("Document not found.", 404);
+        }
+        else throw new AppException("Document not found.", 404);
+        if (string.IsNullOrEmpty(row.BlobKey)) throw new AppException("Photo file is missing.", 404);
+        var file = await _photos.OpenAsync(row.BlobKey, ct) ?? throw new AppException("Photo file is missing.", 404);
+        _db.DataAccessLogs.Add(new DataAccessLog { UserId = _access.RequireUser(), Action = "kyc.doc.open", Detail = $"doc:{id}" });
+        await _db.SaveChangesAsync(ct);
+        var ext = file.ContentType switch
+        {
+            "image/png" => ".png",
+            "image/webp" => ".webp",
+            _ => ".jpg"
+        };
+        var label = string.IsNullOrWhiteSpace(row.Label) ? row.Kind : row.Label;
+        var safe = string.Join("_", label.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries));
+        return (file.Content, file.ContentType, $"{safe}{ext}");
+    }
+
+    public async Task DisableAsync(string userId, bool active, CancellationToken ct)
+    {
+        _access.RequireAdmin();
+        var user = await _users.FindByIdAsync(userId) ?? throw new AppException("User not found.", 404);
+        user.IsActive = active;
+        await _users.UpdateAsync(user);
+    }
+
+    public async Task<List<AuditDto>> AuditListAsync(CancellationToken ct)
+    {
+        _access.RequireAdmin();
+        var rows = await _db.AuditEvents.AsNoTracking().OrderByDescending(a => a.At).Take(200).ToListAsync(ct);
+        var userIds = rows.Select(r => r.UserId).Where(id => !string.IsNullOrEmpty(id)).Distinct().ToList();
+        var elderIds = rows.Where(r => r.ElderId != null).Select(r => r.ElderId!.Value).Distinct().ToList();
+        var names = await _users.Users.AsNoTracking().Where(u => userIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+        var elders = await _db.Elders.AsNoTracking().Where(e => elderIds.Contains(e.Id))
+            .ToDictionaryAsync(e => e.Id, e => e.FullName, ct);
+        return rows.Select(a => new AuditDto(
+            a.Id,
+            a.UserId,
+            names.GetValueOrDefault(a.UserId) ?? "Unknown",
+            a.ElderId,
+            a.ElderId is int eid ? elders.GetValueOrDefault(eid) : null,
+            a.Action,
+            a.At)).ToList();
+    }
+
+    public async Task<FamilyExportDto> ExportAsync(CancellationToken ct)
+    {
+        var family = await _access.RequireFamilyAsync(ct);
+        var elders = await _db.Elders.Where(e => e.FamilyId == family.Id).ToListAsync(ct);
+        var elderDtos = elders.Select(CareAccess.MapElder).ToList();
+        var ids = elders.Select(e => e.Id).ToList();
+        var episodes = await _db.Episodes.Include(e => e.Elder).Where(e => ids.Contains(e.ElderId)).ToListAsync(ct);
+        var episodeDtos = episodes
+            .Select(e => new EpisodeDto(e.Id, e.ElderId, e.Elder.FullName, e.AgencyId, e.PlanTemplate, e.PlanNotes, e.Active, e.StartDate))
+            .ToList();
+        var eids = episodes.Select(e => e.Id).ToList();
+        var logs = await _db.CareLogs.Where(l => eids.Contains(l.EpisodeId))
+            .Select(l => new CareLogDto(l.Id, l.LogDate, l.ComfortScore, l.Meals, l.Mobility, l.Note))
+            .ToListAsync(ct);
+        var mar = await _db.MarLines.Where(m => eids.Contains(m.EpisodeId))
+            .Select(m => new MarDto(m.Id, m.Drug, m.Dose, m.ScheduledAt, m.Status, m.WitnessName)).ToListAsync(ct);
+        var vitals = await _db.VitalLogs.Where(v => eids.Contains(v.EpisodeId))
+            .Select(v => new VitalDto(v.Id, v.LogDate, v.Systolic, v.Diastolic, v.Pulse, v.TempC, v.Sugar)).ToListAsync(ct);
+        var incidents = await _db.Incidents.Where(i => eids.Contains(i.EpisodeId))
+            .Select(i => new IncidentDto(i.Id, i.Kind, i.Note, i.At)).ToListAsync(ct);
+        var invoices = (await _db.Invoices.Where(i => eids.Contains(i.EpisodeId) && !i.IsCommission).ToListAsync(ct))
+            .Select(CareAccess.MapInvoice).ToList();
+        return new FamilyExportDto(elderDtos, episodeDtos, logs, mar, vitals, incidents, invoices);
+    }
+
+    public async Task UploadIdPhotoAsync(Stream content, string contentType, CancellationToken ct)
+        => await UploadKycDocumentAsync("Id", content, contentType, ct);
+
+    public async Task UploadKycDocumentAsync(string kind, Stream content, string contentType, CancellationToken ct)
+    {
+        var cg = await _access.RequireCaregiverAsync(ct);
+        await UploadKycDocumentForAsync(cg.Id, kind, content, ct);
+    }
+
+    public async Task UploadKycDocumentForAsync(int caregiverId, string kind, Stream content, CancellationToken ct)
+    {
+        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
+            ?? throw new AppException("Caregiver profile not found.", 404);
+        var (norm, label) = NormalizeKycKind(kind);
+        var (key, storedType) = await _photos.SaveAsync(content, ct);
+        _db.KycDocuments.Add(new KycDocument { CaregiverId = cg.Id, Kind = norm, Label = label, BlobKey = key, ContentType = storedType });
+        if (norm == "Police") cg.BackgroundCheckFlag = true;
+        Reopen(cg);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    private static (string Kind, string Label) NormalizeKycKind(string kind)
+    {
+        return kind.Trim().ToLowerInvariant() switch
+        {
+            "aadhaar" => ("Aadhaar", "Aadhaar photo"),
+            "selfie" => ("Selfie", "Face photo"),
+            "pan" => ("Pan", "PAN photo"),
+            "certificate" => ("Certificate", "Council / nursing certificate"),
+            "police" => ("Police", "Police verification letter"),
+            "passport" => ("Passport", "Passport"),
+            "voter" => ("Voter", "Voter ID"),
+            "dl" => ("Dl", "Driving licence"),
+            "id" => ("Id", "ID photo"),
+            _ => throw new AppException("Use Aadhaar, face photo, PAN, certificate, police letter, passport, voter ID, or driving licence.")
+        };
+    }
+
+    public static void AssertPassCaregiver(CaregiverProfile cg)
+    {
+        if (CareKinds.IsClinical(cg.Kind))
+        {
+            var physio = cg.Kind == CaregiverKind.Physio;
+            if (string.IsNullOrWhiteSpace(cg.CouncilName))
+                throw new AppException(physio
+                    ? "Pass is blocked until the state physiotherapy council is on the profile."
+                    : "Pass is blocked until the state nursing council is on the profile.");
+            if (string.IsNullOrWhiteSpace(cg.CouncilNumber))
+                throw new AppException(physio
+                    ? "Pass is blocked until a state physiotherapy council number is on the profile."
+                    : "Pass is blocked until a state nursing council RN/RM number is on the profile.");
+            if (cg.CouncilExpiry is null || cg.CouncilExpiry.Value.Date < DateTime.UtcNow.Date)
+                throw new AppException("Pass is blocked until a current council expiry is on the profile.");
+            if (!cg.Documents.Any(d => d.Kind == "Certificate"))
+                throw new AppException(physio
+                    ? "Pass is blocked until a physiotherapy council certificate photo is uploaded."
+                    : "Pass is blocked until a state nursing council certificate photo is uploaded.");
+            if (!ConfirmedEducation(cg))
+                throw new AppException(physio
+                    ? "Pass is blocked until a physiotherapy qualification is saved and the certificate is confirmed to match."
+                    : "Pass is blocked until a nursing qualification is saved and the certificate is confirmed to match.");
+        }
+        if (cg.IdKind == IdentityKind.Aadhaar)
+        {
+            if (cg.Aadhaar.VerifiedAt is null || cg.Aadhaar.Source == AadhaarSource.None || string.IsNullOrWhiteSpace(cg.Aadhaar.Last4) || cg.Aadhaar.Last4.Length != 4)
+                throw new AppException("Pass is blocked until UIDAI offline eKYC is verified. Only the last 4 digits are stored.");
+        }
+        else if (string.IsNullOrWhiteSpace(cg.AltIdNumber))
+            throw new AppException("Pass is blocked until a passport, voter ID, or driving licence number is on the profile.");
+        if (CareKinds.IsSupport(cg.Kind) && !ConfirmedEducation(cg) && !ConfirmedExperience(cg))
+            throw new AppException("Pass is blocked until a training certificate or work record is saved and confirmed to match the document.");
+    }
+
+    public static void AssertPassOrg(bool claimsClinical, string? licenceNo, IEnumerable<OrgDocument> documents)
+    {
+        if (!documents.Any(d => d.Kind == "Gst" && d.DetailsMatch))
+            throw new AppException("Pass is blocked until the GST certificate is uploaded and confirmed to match the GSTIN.");
+        if (!claimsClinical) return;
+        if (string.IsNullOrWhiteSpace(licenceNo))
+            throw new AppException("Pass is blocked until the clinical establishment or nursing-home licence number is on the profile.");
+        if (!documents.Any(d => d.Kind == "Clinical" && d.DetailsMatch))
+            throw new AppException("Pass is blocked until the clinical establishment certificate is uploaded and confirmed to match the licence.");
+    }
+
+    public static AdminKycPackDto MapKycPack(CaregiverProfile cg, List<KycDocDto> docs) =>
+        new(
+            cg.Id, cg.User.FullName, cg.Phone, cg.City, cg.Kind, cg.Years, cg.Languages, cg.Gender,
+            cg.HourlyRate, cg.LiveInDayRate, cg.LiveInOk,
+            cg.Pan, LookupService.DisplayAadhaar(cg.Aadhaar.Last4), cg.IdKind, cg.AltIdNumber, cg.CouncilNumber, cg.CouncilExpiry, cg.BackgroundCheckFlag,
+            cg.Pincode, cg.HouseNumber, cg.Line1, cg.Line2, cg.Nearby,
+            cg.Country?.Name, cg.State?.Name, cg.District?.Name,
+            cg.KycStatus, cg.KycReason, docs,
+            cg.CouncilName, cg.Nuid, cg.Aadhaar.VerifiedAt, cg.Aadhaar.Source, cg.Aadhaar.VerifiedName, cg.Aadhaar.ReferenceId,
+            MapEducation(cg), MapExperience(cg));
+
+    static bool ConfirmedEducation(CaregiverProfile cg) =>
+        cg.Education.Any(e => e.DetailsMatch && e.DocumentId is > 0);
+
+    static bool ConfirmedExperience(CaregiverProfile cg) =>
+        cg.Experience.Any(e => e.DetailsMatch && e.DocumentId is > 0);
+
+    static List<EducationDto> MapEducation(CaregiverProfile cg) =>
+        cg.Education.OrderByDescending(e => e.Id)
+            .Select(e => new EducationDto(e.Id, e.Qualification, e.Institute, e.YearCompleted, e.DocumentId, e.DetailsMatch))
+            .ToList();
+
+    static List<ExperienceDto> MapExperience(CaregiverProfile cg) =>
+        cg.Experience.OrderByDescending(e => e.Id)
+            .Select(e => new ExperienceDto(e.Id, e.Employer, e.RoleTitle, e.StartedOn, e.EndedOn, e.DocumentId, e.DetailsMatch))
+            .ToList();
+
+    public async Task<List<AdminUserDto>> AdminUsersAsync(CancellationToken ct)
+    {
+        _access.RequireAdmin();
+        var users = await _users.Users.AsNoTracking().OrderBy(u => u.FullName).Take(200)
+            .Select(u => new { u.Id, u.FullName, u.Email, u.PhoneNumber, u.IsActive })
+            .ToListAsync(ct);
+        var ids = users.Select(u => u.Id).ToList();
+        var roles = await (
+            from ur in _db.UserRoles.AsNoTracking()
+            join r in _db.Roles.AsNoTracking() on ur.RoleId equals r.Id
+            where ids.Contains(ur.UserId)
+            select new { ur.UserId, r.Name }).ToListAsync(ct);
+        var map = roles.GroupBy(x => x.UserId).ToDictionary(g => g.Key, g => g.First().Name ?? "");
+        return users.Select(u => new AdminUserDto(u.Id, u.FullName, u.Email ?? "", u.PhoneNumber ?? "", u.IsActive, map.GetValueOrDefault(u.Id) ?? "")).ToList();
+    }
+
+    public async Task DeleteMyAccountAsync(CancellationToken ct)
+    {
+        var user = await _users.FindByIdAsync(_access.RequireUser()) ?? throw new AppException("User not found.", 404);
+        user.IsActive = false;
+        user.DeletionRequestedAt = DateTime.UtcNow;
+        user.PhoneNumber = "deleted";
+        await _users.UpdateAsync(user);
+        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.UserId == user.Id, ct);
+        if (cg is not null)
+        {
+            cg.Aadhaar.Clear();
+            cg.AltIdNumber = null;
+            cg.Pan = null;
+        }
+        var elders = await _db.Elders.Where(e => e.UserId == user.Id).ToListAsync(ct);
+        foreach (var e in elders)
+        {
+            e.Aadhaar.Clear();
+        }
+        await _db.SaveChangesAsync(ct);
+        await _access.AuditAsync("account.delete", null, ct);
+    }
+
+    public async Task<List<OrgKycQueueDto>> OrgKycQueueAsync(int skip, int take, CancellationToken ct)
+    {
+        _access.RequireAdmin();
+        take = Math.Clamp(take, 1, 100);
+        skip = Math.Max(0, skip);
+        var agencies = await _db.Agencies.AsNoTracking()
+            .Select(a => new OrgKycQueueDto("agency", a.Id, a.Name, a.City, a.KycStatus, a.Documents.Count()))
+            .ToListAsync(ct);
+        var hospitals = await _db.Hospitals.AsNoTracking()
+            .Select(h => new OrgKycQueueDto("hospital", h.Id, h.Name, h.City, h.KycStatus, h.Documents.Count()))
+            .ToListAsync(ct);
+        return agencies.Concat(hospitals).OrderBy(o => o.Status).ThenBy(o => o.Name).Skip(skip).Take(take).ToList();
+    }
+
+    public async Task<OrgKycPackDto> OrgKycPackAsync(string kind, int id, CancellationToken ct)
+    {
+        _access.RequireAdmin();
+        if (kind == "agency")
+        {
+            var a = await _db.Agencies.Include(x => x.Documents).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
+            return MapOrg("agency", a);
+        }
+        var h = await _db.Hospitals.Include(x => x.Documents).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
+        return MapOrg("hospital", h);
+    }
+
+    public async Task SetOrgKycAsync(string kind, int id, KycDecisionRequest req, CancellationToken ct)
+    {
+        _access.RequireAdmin();
+        if (req.Status is not (KycStatus.Passed or KycStatus.Failed)) throw new AppException("Use Pass or Fail.");
+        if (req.Status == KycStatus.Failed && string.IsNullOrWhiteSpace(req.Reason)) throw new AppException("Write a reason when KYC fails.");
+        if (kind == "agency")
+        {
+            var a = await _db.Agencies.Include(x => x.Documents).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
+            if (req.Status == KycStatus.Passed && string.IsNullOrWhiteSpace(a.Gstin)) throw new AppException("GSTIN is required before Pass.");
+            if (req.Status == KycStatus.Passed) AssertPassOrg(a.ClaimsClinicalNursing, a.ClinicalLicenceNo, a.Documents);
+            a.KycStatus = req.Status;
+            a.KycReason = req.Status == KycStatus.Failed ? req.Reason!.Trim() : null;
+        }
+        else
+        {
+            var h = await _db.Hospitals.Include(x => x.Documents).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
+            if (req.Status == KycStatus.Passed && string.IsNullOrWhiteSpace(h.Gstin)) throw new AppException("GSTIN is required before Pass.");
+            if (req.Status == KycStatus.Passed) AssertPassOrg(h.ClaimsClinicalNursing, h.ClinicalLicenceNo, h.Documents);
+            h.KycStatus = req.Status;
+            h.KycReason = req.Status == KycStatus.Failed ? req.Reason!.Trim() : null;
+        }
+        await _db.SaveChangesAsync(ct);
+        await _access.AuditAsync(req.Status == KycStatus.Passed ? "org.verify.pass" : "org.verify.fail", null, ct);
+    }
+
+    public async Task UploadOrgDocumentAsync(string kind, Stream content, string contentType, CancellationToken ct)
+    {
+        var (norm, label) = kind.Trim().ToLowerInvariant() switch
+        {
+            "gst" => ("Gst", "GST certificate"),
+            "pan" => ("Pan", "PAN"),
+            "cin" => ("Cin", "CIN"),
+            "shop" => ("Shop", "Shop / establishment"),
+            "clinical" => ("Clinical", "Clinical establishment / nursing-home certificate"),
+            "police" => ("Police", "Police verification"),
+            _ => throw new AppException("Use GST, PAN, CIN, shop, clinical, or police.")
+        };
+        int? agencyId = null;
+        int? hospitalId = null;
+        if (_access.Current.Role == AppRoles.AgencyAdmin)
+            agencyId = (await _access.RequireAgencyAsync(ct)).Id;
+        else if (_access.Current.Role == AppRoles.HospitalCoordinator)
+            hospitalId = (await _access.RequireHospitalAsync(ct)).HospitalOrgId;
+        else throw new AppException("Agency or hospital login required.", 403);
+        var (key, storedType) = await _photos.SaveAsync(content, ct);
+        _db.OrgDocuments.Add(new OrgDocument { AgencyId = agencyId, HospitalOrgId = hospitalId, Kind = norm, Label = label, BlobKey = key, ContentType = storedType });
+        if (agencyId is int aid)
+        {
+            var a = await _db.Agencies.FirstAsync(x => x.Id == aid, ct);
+            if (a.KycStatus == KycStatus.Failed) { a.KycStatus = KycStatus.Pending; a.KycReason = null; }
+        }
+        if (hospitalId is int hid)
+        {
+            var h = await _db.Hospitals.FirstAsync(x => x.Id == hid, ct);
+            if (h.KycStatus == KycStatus.Failed) { h.KycStatus = KycStatus.Pending; h.KycReason = null; }
+        }
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<(Stream Content, string ContentType, string FileName)> OpenOrgDocumentAsync(int id, CancellationToken ct)
+    {
+        var row = await _db.OrgDocuments.FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw new AppException("Document not found.", 404);
+        if (_access.Current.Role == AppRoles.PlatformAdmin) { }
+        else if (_access.Current.Role == AppRoles.AgencyAdmin)
+        {
+            var agency = await _access.RequireAgencyAsync(ct);
+            if (row.AgencyId != agency.Id) throw new AppException("Document not found.", 404);
+        }
+        else if (_access.Current.Role == AppRoles.HospitalCoordinator)
+        {
+            var h = await _access.RequireHospitalAsync(ct);
+            if (row.HospitalOrgId != h.HospitalOrgId) throw new AppException("Document not found.", 404);
+        }
+        else throw new AppException("Document not found.", 404);
+        if (string.IsNullOrEmpty(row.BlobKey)) throw new AppException("File is missing.", 404);
+        var file = await _photos.OpenAsync(row.BlobKey, ct) ?? throw new AppException("File is missing.", 404);
+        _db.DataAccessLogs.Add(new DataAccessLog { UserId = _access.RequireUser(), Action = "org.doc.open", Detail = $"doc:{id}" });
+        await _db.SaveChangesAsync(ct);
+        return (file.Content, file.ContentType, $"{row.Kind}.jpg");
+    }
+
+    public async Task<OrgKycPackDto> MyOrgKycAsync(CancellationToken ct)
+    {
+        if (_access.Current.Role == AppRoles.AgencyAdmin)
+        {
+            var a = await _access.RequireAgencyAsync(ct);
+            a = await _db.Agencies.Include(x => x.Documents).FirstAsync(x => x.Id == a.Id, ct);
+            return MapOrg("agency", a);
+        }
+        var h = await _access.RequireHospitalAsync(ct);
+        var org = await _db.Hospitals.Include(x => x.Documents).FirstAsync(x => x.Id == h.HospitalOrgId, ct);
+        return MapOrg("hospital", org);
+    }
+
+    public async Task<AadhaarCheckDto> SubmitOfflineKycAsync(byte[] payload, string? shareCode, CancellationToken ct)
+    {
+        var result = _identity.Read(payload, shareCode);
+        var now = DateTime.UtcNow;
+        if (_access.Current.Role == AppRoles.Caregiver)
+        {
+            var cg = await _access.RequireCaregiverAsync(ct);
+            await StampCaregiverAadhaarAsync(cg.Id, result, now, ct);
+        }
+        else if (_access.Current.Role == AppRoles.Elder)
+        {
+            var elder = await _db.Elders.FirstOrDefaultAsync(e => e.UserId == _access.RequireUser(), ct)
+                ?? throw new AppException("Elder profile not found.", 404);
+            elder.Aadhaar.Stamp(result.Last4, result.ReferenceId, result.Name, now, _identity.Source);
+        }
+        else if (_access.Current.Role == AppRoles.AgencyAdmin)
+        {
+            var agency = await _access.RequireAgencyAsync(ct);
+            agency.Aadhaar.Stamp(result.Last4, result.ReferenceId, result.Name, now, _identity.Source);
+            Reopen(agency);
+        }
+        else if (_access.Current.Role == AppRoles.HospitalCoordinator)
+        {
+            var hospital = (await _access.RequireHospitalAsync(ct)).Hospital;
+            hospital.Aadhaar.Stamp(result.Last4, result.ReferenceId, result.Name, now, _identity.Source);
+            Reopen(hospital);
+        }
+        else throw new AppException("This login cannot verify Aadhaar.", 403);
+        await _db.SaveChangesAsync(ct);
+        await _access.AuditAsync("aadhaar.offline", null, ct);
+        return new AadhaarCheckDto(LookupService.DisplayAadhaar(result.Last4), now, _identity.Source, result.Name);
+    }
+
+    public async Task UpdatePracticeLicenceAsync(PracticeLicenceRequest req, CancellationToken ct)
+    {
+        var cg = await _access.RequireCaregiverAsync(ct);
+        await UpdatePracticeLicenceForAsync(cg.Id, req, ct);
+    }
+
+    public async Task UpdatePracticeLicenceForAsync(int caregiverId, PracticeLicenceRequest req, CancellationToken ct)
+    {
+        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
+            ?? throw new AppException("Caregiver profile not found.", 404);
+        if (!CareKinds.IsClinical(cg.Kind))
+            throw new AppException("Council registration is only for a nurse or physio.");
+        LookupService.RequireClinicalCouncil(cg.Kind, req.CouncilName, req.CouncilNumber, req.CouncilExpiry);
+        cg.CouncilName = req.CouncilName.Trim();
+        cg.CouncilNumber = req.CouncilNumber.Trim();
+        cg.CouncilExpiry = req.CouncilExpiry;
+        cg.Nuid = LookupService.OptionalNuid(cg.Kind, req.Nuid);
+        Reopen(cg);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<AadhaarCheckDto> SubmitOfflineKycForAsync(int caregiverId, byte[] payload, string? shareCode, CancellationToken ct)
+    {
+        var result = _identity.Read(payload, shareCode);
+        var now = DateTime.UtcNow;
+        await StampCaregiverAadhaarAsync(caregiverId, result, now, ct);
+        await _db.SaveChangesAsync(ct);
+        await _access.AuditAsync("aadhaar.offline", null, ct);
+        return new AadhaarCheckDto(LookupService.DisplayAadhaar(result.Last4), now, _identity.Source, result.Name);
+    }
+
+    async Task StampCaregiverAadhaarAsync(int caregiverId, OfflineKycResult result, DateTime now, CancellationToken ct)
+    {
+        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
+            ?? throw new AppException("Caregiver profile not found.", 404);
+        cg.Aadhaar.Stamp(result.Last4, result.ReferenceId, result.Name, now, _identity.Source);
+        cg.AadhaarConsent = true;
+        cg.IdKind = IdentityKind.Aadhaar;
+        Reopen(cg);
+    }
+
+    public async Task AddEducationAsync(string qualification, string institute, int year, Stream content, CancellationToken ct)
+    {
+        var cg = await _access.RequireCaregiverAsync(ct);
+        await AddEducationForAsync(cg.Id, qualification, institute, year, content, ct);
+    }
+
+    public async Task AddEducationForAsync(int caregiverId, string qualification, string institute, int year, Stream content, CancellationToken ct)
+    {
+        if (year < 1950 || year > DateTime.UtcNow.Year)
+            throw new AppException("Year completed must be a real year.");
+        if (string.IsNullOrWhiteSpace(qualification) || qualification.Trim().Length < 2)
+            throw new AppException("Write the qualification.");
+        if (string.IsNullOrWhiteSpace(institute) || institute.Trim().Length < 2)
+            throw new AppException("Write the institute or school.");
+        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
+            ?? throw new AppException("Caregiver profile not found.", 404);
+        var (key, storedType) = await _photos.SaveAsync(content, ct);
+        var doc = new KycDocument
+        {
+            CaregiverId = cg.Id,
+            Kind = "Education",
+            Label = qualification.Trim(),
+            BlobKey = key,
+            ContentType = storedType
+        };
+        _db.KycDocuments.Add(doc);
+        _db.CaregiverEducations.Add(new CaregiverEducation
+        {
+            CaregiverId = cg.Id,
+            Qualification = qualification.Trim(),
+            Institute = institute.Trim(),
+            YearCompleted = year,
+            Document = doc
+        });
+        Reopen(cg);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task ConfirmEducationAsync(int id, CancellationToken ct)
+    {
+        var cg = await _access.RequireCaregiverAsync(ct);
+        await ConfirmEducationForAsync(cg.Id, id, ct);
+    }
+
+    public async Task ConfirmEducationForAsync(int caregiverId, int id, CancellationToken ct)
+    {
+        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
+            ?? throw new AppException("Caregiver profile not found.", 404);
+        var row = await _db.CaregiverEducations.FirstOrDefaultAsync(e => e.Id == id && e.CaregiverId == cg.Id, ct)
+            ?? throw new AppException("Education record not found.", 404);
+        if (row.DocumentId is null)
+            throw new AppException("Upload the certificate before confirming it matches these details.");
+        row.DetailsMatch = true;
+        Reopen(cg);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task AddExperienceAsync(string employer, string roleTitle, DateTime startedOn, DateTime? endedOn, Stream content, CancellationToken ct)
+    {
+        var cg = await _access.RequireCaregiverAsync(ct);
+        await AddExperienceForAsync(cg.Id, employer, roleTitle, startedOn, endedOn, content, ct);
+    }
+
+    public async Task AddExperienceForAsync(int caregiverId, string employer, string roleTitle, DateTime startedOn, DateTime? endedOn, Stream content, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(employer) || employer.Trim().Length < 2)
+            throw new AppException("Write the employer or household.");
+        if (string.IsNullOrWhiteSpace(roleTitle) || roleTitle.Trim().Length < 2)
+            throw new AppException("Write the role.");
+        if (startedOn.Date > DateTime.UtcNow.Date)
+            throw new AppException("Start date cannot be in the future.");
+        if (endedOn is not null && endedOn.Value.Date < startedOn.Date)
+            throw new AppException("End date cannot be before the start date.");
+        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
+            ?? throw new AppException("Caregiver profile not found.", 404);
+        var (key, storedType) = await _photos.SaveAsync(content, ct);
+        var doc = new KycDocument
+        {
+            CaregiverId = cg.Id,
+            Kind = "Experience",
+            Label = employer.Trim(),
+            BlobKey = key,
+            ContentType = storedType
+        };
+        _db.KycDocuments.Add(doc);
+        _db.CaregiverExperiences.Add(new CaregiverExperience
+        {
+            CaregiverId = cg.Id,
+            Employer = employer.Trim(),
+            RoleTitle = roleTitle.Trim(),
+            StartedOn = startedOn.Date,
+            EndedOn = endedOn?.Date,
+            Document = doc
+        });
+        Reopen(cg);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task ConfirmExperienceAsync(int id, CancellationToken ct)
+    {
+        var cg = await _access.RequireCaregiverAsync(ct);
+        await ConfirmExperienceForAsync(cg.Id, id, ct);
+    }
+
+    public async Task ConfirmExperienceForAsync(int caregiverId, int id, CancellationToken ct)
+    {
+        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
+            ?? throw new AppException("Caregiver profile not found.", 404);
+        var row = await _db.CaregiverExperiences.FirstOrDefaultAsync(e => e.Id == id && e.CaregiverId == cg.Id, ct)
+            ?? throw new AppException("Work record not found.", 404);
+        if (row.DocumentId is null)
+            throw new AppException("Upload the supporting document before confirming it matches these details.");
+        row.DetailsMatch = true;
+        Reopen(cg);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<OrgKycPackDto> UpdateOrgLicenceAsync(OrgLicenceRequest req, CancellationToken ct)
+    {
+        var licence = LookupService.RequireClinicalLicence(req.ClaimsClinicalNursing, req.ClinicalLicenceNo, req.ClinicalLicenceAuthority);
+        if (_access.Current.Role == AppRoles.AgencyAdmin)
+        {
+            var agency = await _access.RequireAgencyAsync(ct);
+            agency.ClaimsClinicalNursing = req.ClaimsClinicalNursing;
+            agency.ClinicalLicenceNo = licence.Number;
+            agency.ClinicalLicenceAuthority = licence.Authority;
+            Reopen(agency);
+            await _db.SaveChangesAsync(ct);
+            agency = await _db.Agencies.Include(x => x.Documents).FirstAsync(x => x.Id == agency.Id, ct);
+            return MapOrg("agency", agency);
+        }
+        var hospital = (await _access.RequireHospitalAsync(ct)).Hospital;
+        hospital.ClaimsClinicalNursing = req.ClaimsClinicalNursing;
+        hospital.ClinicalLicenceNo = licence.Number;
+        hospital.ClinicalLicenceAuthority = licence.Authority;
+        Reopen(hospital);
+        await _db.SaveChangesAsync(ct);
+        hospital = await _db.Hospitals.Include(x => x.Documents).FirstAsync(x => x.Id == hospital.Id, ct);
+        return MapOrg("hospital", hospital);
+    }
+
+    public async Task ConfirmOrgDocumentAsync(int id, CancellationToken ct)
+    {
+        var row = await _db.OrgDocuments.FirstOrDefaultAsync(d => d.Id == id, ct)
+            ?? throw new AppException("Document not found.", 404);
+        if (_access.Current.Role == AppRoles.AgencyAdmin)
+        {
+            var agency = await _access.RequireAgencyAsync(ct);
+            if (row.AgencyId != agency.Id) throw new AppException("Document not found.", 404);
+            row.DetailsMatch = true;
+            Reopen(agency);
+        }
+        else if (_access.Current.Role == AppRoles.HospitalCoordinator)
+        {
+            var hospital = (await _access.RequireHospitalAsync(ct)).Hospital;
+            if (row.HospitalOrgId != hospital.Id) throw new AppException("Document not found.", 404);
+            row.DetailsMatch = true;
+            Reopen(hospital);
+        }
+        else throw new AppException("Agency or hospital login required.", 403);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    static void Reopen(CaregiverProfile row)
+    {
+        if (row.KycStatus != KycStatus.Failed) return;
+        row.KycStatus = KycStatus.Pending;
+        row.KycReason = null;
+    }
+
+    static void Reopen(Agency row)
+    {
+        if (row.KycStatus != KycStatus.Failed) return;
+        row.KycStatus = KycStatus.Pending;
+        row.KycReason = null;
+    }
+
+    static void Reopen(HospitalOrg row)
+    {
+        if (row.KycStatus != KycStatus.Failed) return;
+        row.KycStatus = KycStatus.Pending;
+        row.KycReason = null;
+    }
+
+    static OrgKycPackDto MapOrg(string kind, Agency row) =>
+        new(kind, row.Id, row.Name, row.LegalName, row.Pan, row.Gstin, row.Cin, row.ClaimsClinicalNursing, row.KycStatus, row.KycReason,
+            row.Documents.Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType, d.DetailsMatch)).ToList(),
+            row.ClinicalLicenceNo, row.ClinicalLicenceAuthority, LookupService.DisplayAadhaar(row.Aadhaar.Last4), row.Aadhaar.VerifiedAt, row.Aadhaar.Source, row.Aadhaar.VerifiedName);
+
+    static OrgKycPackDto MapOrg(string kind, HospitalOrg row) =>
+        new(kind, row.Id, row.Name, row.LegalName, row.Pan, row.Gstin, row.Cin, row.ClaimsClinicalNursing, row.KycStatus, row.KycReason,
+            row.Documents.Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType, d.DetailsMatch)).ToList(),
+            row.ClinicalLicenceNo, row.ClinicalLicenceAuthority, LookupService.DisplayAadhaar(row.Aadhaar.Last4), row.Aadhaar.VerifiedAt, row.Aadhaar.Source, row.Aadhaar.VerifiedName);
+}

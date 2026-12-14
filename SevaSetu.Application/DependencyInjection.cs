@@ -11,7 +11,11 @@ public static class DependencyInjection
         services.AddValidatorsFromAssemblyContaining<AuthService>();
         services.AddScoped<AuthService>();
         services.AddScoped<LookupService>();
-        services.AddScoped<CareService>();
+        services.AddScoped<CareAccess>();
+        services.AddScoped<KycService>();
+        services.AddScoped<VisitService>();
+        services.AddScoped<BillingService>();
+        services.AddSingleton<IIdentityCheck, OfflineXmlIdentityCheck>();
         services.AddScoped<CareOrgService>();
         return services;
     }

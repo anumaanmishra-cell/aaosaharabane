@@ -11,15 +11,26 @@ public record GeoCountryDto(int Id, string Name, string Iso2);
 public record GeoStateDto(int Id, string Name, string Code, int CountryId);
 public record GeoDistrictDto(int Id, string Name, int StateId);
 
-public record RegisterFamilyRequest(string FullName, string Phone, string Password, AddressInput Address);
-public record RegisterCaregiverRequest(string FullName, string Phone, string Password, AddressInput Address, string Pan, string Aadhaar, CaregiverKind Kind, int Years, string? Languages, string? Gender, decimal HourlyRate, bool LiveInOk);
-public record RegisterAgencyRequest(string FullName, string Phone, string Password, string AgencyName, string LegalName, AddressInput Address, string Pan, string Gstin, string SignerAadhaar);
-public record RegisterHospitalRequest(string FullName, string Phone, string Password, string HospitalName, string LegalName, AddressInput Address, string Pan, string Gstin, string SignerAadhaar);
-public record RegisterElderRequest(string FullName, string Phone, string Password, AddressInput Address, string Aadhaar, int Age, string? Gender, string? Conditions, string? Allergies);
+public record RegisterFamilyRequest(string FullName, string Phone, string Password, AddressInput Address, bool AcceptedTerms = false, bool ConsentWhatsApp = false, bool ConsentHealthRecords = false);
+public record RegisterCaregiverRequest(
+    string FullName, string Phone, string Password, AddressInput Address, string Pan, string? Aadhaar, CaregiverKind Kind, int Years, string? Languages, string? Gender, decimal HourlyRate, bool LiveInOk,
+    bool AcceptedTerms = false, bool AadhaarConsent = false, string? IdKind = null, string? AltIdNumber = null, string? CouncilName = null, string? CouncilNumber = null, DateTime? CouncilExpiry = null, string? Nuid = null, bool ConsentWhatsApp = false);
+public record RegisterAgencyRequest(string FullName, string Phone, string Password, string AgencyName, string LegalName, AddressInput Address, string Pan, string Gstin, string? SignerAadhaar, bool AcceptedTerms = false, bool AadhaarConsent = false, string? Cin = null, bool ClaimsClinicalNursing = false, string? ClinicalLicenceNo = null, string? ClinicalLicenceAuthority = null, bool ConsentWhatsApp = false);
+public record RegisterHospitalRequest(string FullName, string Phone, string Password, string HospitalName, string LegalName, AddressInput Address, string Pan, string Gstin, string? SignerAadhaar, bool AcceptedTerms = false, bool AadhaarConsent = false, string? Cin = null, bool ClaimsClinicalNursing = false, string? ClinicalLicenceNo = null, string? ClinicalLicenceAuthority = null, bool ConsentWhatsApp = false);
+public record RegisterElderRequest(string FullName, string Phone, string Password, AddressInput Address, string? Aadhaar, int Age, string? Gender, string? Conditions, string? Allergies, bool AcceptedTerms = false, bool AadhaarConsent = false, string? IdKind = null, string? AltIdNumber = null, bool ConsentHealth = false, bool ConsentPhotos = false, bool ConsentWhatsApp = false);
 
 public record KycDecisionRequest(KycStatus Status, string? Reason);
-public record KycDocDto(int Id, string Kind, string Label, string? ContentType);
-public record MyKycDto(int CaregiverId, KycStatus Status, string? Reason, bool AgencyHandles, List<KycDocDto> Documents);
+public record KycDocDto(int Id, string Kind, string Label, string? ContentType, bool DetailsMatch = false);
+public record EducationDto(int Id, string Qualification, string Institute, int YearCompleted, int? DocumentId, bool DetailsMatch);
+public record ExperienceDto(int Id, string Employer, string RoleTitle, DateTime StartedOn, DateTime? EndedOn, int? DocumentId, bool DetailsMatch);
+public record MyKycDto(
+    int CaregiverId, KycStatus Status, string? Reason, bool AgencyHandles, List<KycDocDto> Documents,
+    CaregiverKind Kind, string? Aadhaar, DateTime? AadhaarVerifiedAt, AadhaarSource AadhaarSource, string? AadhaarVerifiedName,
+    string? CouncilName, string? CouncilNumber, DateTime? CouncilExpiry, string? Nuid,
+    List<EducationDto>? Education = null, List<ExperienceDto>? Experience = null);
+public record AadhaarCheckDto(string Aadhaar, DateTime AadhaarVerifiedAt, AadhaarSource AadhaarSource, string AadhaarVerifiedName);
+public record PracticeLicenceRequest(string CouncilName, string CouncilNumber, DateTime CouncilExpiry, string? Nuid);
+public record OrgLicenceRequest(bool ClaimsClinicalNursing, string? ClinicalLicenceNo, string? ClinicalLicenceAuthority);
 public record AdminKycQueueDto(int Id, string FullName, string Phone, string City, CaregiverKind Kind, int DocumentCount);
 public record AdminKycPackDto(
     int Id,
@@ -35,6 +46,11 @@ public record AdminKycPackDto(
     bool LiveInOk,
     string? Pan,
     string? Aadhaar,
+    IdentityKind IdKind,
+    string? AltIdNumber,
+    string? CouncilNumber,
+    DateTime? CouncilExpiry,
+    bool BackgroundCheckFlag,
     string? Pincode,
     string? HouseNumber,
     string? Line1,
@@ -45,13 +61,29 @@ public record AdminKycPackDto(
     string? District,
     KycStatus Status,
     string? Reason,
-    List<KycDocDto> Documents);
+    List<KycDocDto> Documents,
+    string? CouncilName = null,
+    string? Nuid = null,
+    DateTime? AadhaarVerifiedAt = null,
+    AadhaarSource AadhaarSource = AadhaarSource.None,
+    string? AadhaarVerifiedName = null,
+    string? AadhaarRef = null,
+    List<EducationDto>? Education = null,
+    List<ExperienceDto>? Experience = null);
 public record DisableUserRequest(string UserId, bool IsActive);
+public record AdminUserDto(string Id, string FullName, string Email, string Phone, bool IsActive, string Role);
+public record OrgKycQueueDto(string Kind, int Id, string Name, string City, KycStatus Status, int DocumentCount);
+public record OrgKycPackDto(
+    string Kind, int Id, string Name, string? LegalName, string? Pan, string? Gstin, string? Cin, bool ClaimsClinicalNursing, KycStatus Status, string? Reason, List<KycDocDto> Documents,
+    string? ClinicalLicenceNo = null, string? ClinicalLicenceAuthority = null, string? SignerAadhaar = null, DateTime? AadhaarVerifiedAt = null, AadhaarSource AadhaarSource = AadhaarSource.None, string? AadhaarVerifiedName = null);
+public record ShareHospitalRequest(int ElderId, int HospitalId);
+public record HospitalPickDto(int Id, string Name, string City, KycStatus KycStatus);
+public record DeleteAccountRequest(bool Confirm);
 
-public record DirectoryCaregiverDto(int Id, string FullName, string City, CaregiverKind Kind, string Languages, string? Gender, decimal HourlyRate, decimal LiveInDayRate, bool LiveInOk, double? Rating, int? AgencyId, string? AgencyName);
-public record DirectoryAgencyDto(int Id, string Name, string City, decimal HourlyRate, decimal LiveInDayRate);
+public record DirectoryCaregiverDto(int Id, string FullName, string City, CaregiverKind Kind, string Languages, string? Gender, decimal HourlyRate, decimal LiveInDayRate, bool LiveInOk, double? Rating, int? AgencyId, string? AgencyName, bool IdentityReviewed = false, bool CouncilListed = false, bool PoliceLetter = false);
+public record DirectoryAgencyDto(int Id, string Name, string City, decimal HourlyRate, decimal LiveInDayRate, KycStatus KycStatus = KycStatus.Pending, bool GstOnFile = false);
 
-public record ElderDto(int Id, string FullName, int Age, string? Gender, string Address, string City, string? Conditions, string? Allergies, string? EmergencyContact, bool ConsentHealth, bool ConsentPhotos);
+public record ElderDto(int Id, string FullName, int Age, string? Gender, string Address, string City, string? Conditions, string? Allergies, string? EmergencyContact, bool ConsentHealth, bool ConsentPhotos, string? Aadhaar = null, DateTime? AadhaarVerifiedAt = null, string? AadhaarVerifiedName = null);
 public record ElderRequest(string FullName, int Age, string? Gender, string Address, string City, string? Conditions, string? Allergies, string? EmergencyContact, bool ConsentHealth, bool ConsentPhotos);
 public record SosEventDto(int Id, int ElderId, string ElderName, bool Ok, DateTime At);
 public record ElderMeDto(ElderDto Elder, List<SosEventDto> Sos, int? EpisodeId);
@@ -86,7 +118,7 @@ public record OrgFeedbackDto(int Id, int Stars, string? Comment, string RaterRol
 public record OrgStaffCreatedDto(int CaregiverId, string FullName, string Phone);
 public record SosDto(int ElderId, bool Ok);
 public record WhatsAppOptOutDto(bool OptOut);
-public record FamilyExportDto(List<ElderDto> Elders, List<EpisodeDto> Episodes, List<CareLogDto> Logs);
+public record FamilyExportDto(List<ElderDto> Elders, List<EpisodeDto> Episodes, List<CareLogDto> Logs, List<MarDto>? Mar = null, List<VitalDto>? Vitals = null, List<IncidentDto>? Incidents = null, List<InvoiceDto>? Invoices = null);
 
 public record SaveCareLogRequest(int ComfortScore, string? Meals, string? Mobility, string? Note);
 public record SaveVitalRequest(decimal? Systolic, decimal? Diastolic, decimal? Pulse, decimal? TempC, decimal? Sugar);

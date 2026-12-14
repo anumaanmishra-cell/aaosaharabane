@@ -1,6 +1,83 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace SevaSetu.Application.Common;
+
+public interface IKycStore
+{
+    DbSet<FamilyProfile> Families { get; }
+    DbSet<Agency> Agencies { get; }
+    DbSet<CaregiverProfile> Caregivers { get; }
+    DbSet<KycDocument> KycDocuments { get; }
+    DbSet<CaregiverEducation> CaregiverEducations { get; }
+    DbSet<CaregiverExperience> CaregiverExperiences { get; }
+    DbSet<HospitalOrg> Hospitals { get; }
+    DbSet<HospitalCoordinator> HospitalCoordinators { get; }
+    DbSet<Elder> Elders { get; }
+    DbSet<CareEpisode> Episodes { get; }
+    DbSet<CareLog> CareLogs { get; }
+    DbSet<VitalLog> VitalLogs { get; }
+    DbSet<MarLine> MarLines { get; }
+    DbSet<Incident> Incidents { get; }
+    DbSet<SosEvent> SosEvents { get; }
+    DbSet<Invoice> Invoices { get; }
+    DbSet<AuditEvent> AuditEvents { get; }
+    DbSet<OrgDocument> OrgDocuments { get; }
+    DbSet<DataAccessLog> DataAccessLogs { get; }
+    DbSet<IdentityRole> Roles { get; }
+    DbSet<IdentityUserRole<string>> UserRoles { get; }
+    Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+}
+
+public interface IVisitStore
+{
+    DbSet<FamilyProfile> Families { get; }
+    DbSet<Agency> Agencies { get; }
+    DbSet<Branch> Branches { get; }
+    DbSet<CaregiverProfile> Caregivers { get; }
+    DbSet<KycDocument> KycDocuments { get; }
+    DbSet<CarePhoto> CarePhotos { get; }
+    DbSet<HospitalOrg> Hospitals { get; }
+    DbSet<HospitalCoordinator> HospitalCoordinators { get; }
+    DbSet<Elder> Elders { get; }
+    DbSet<CareEpisode> Episodes { get; }
+    DbSet<HospitalPacket> HospitalPackets { get; }
+    DbSet<CareRequest> CareRequests { get; }
+    DbSet<Assignment> Assignments { get; }
+    DbSet<Shift> Shifts { get; }
+    DbSet<CalendarBlock> CalendarBlocks { get; }
+    DbSet<Visit> Visits { get; }
+    DbSet<CareLog> CareLogs { get; }
+    DbSet<AdlEntry> AdlEntries { get; }
+    DbSet<VitalLog> VitalLogs { get; }
+    DbSet<MarLine> MarLines { get; }
+    DbSet<Incident> Incidents { get; }
+    DbSet<SosEvent> SosEvents { get; }
+    DbSet<Invoice> Invoices { get; }
+    DbSet<Rating> Ratings { get; }
+    DbSet<ConsumableIssue> ConsumableIssues { get; }
+    DbSet<AuditEvent> AuditEvents { get; }
+    DbSet<PushSubscription> PushSubscriptions { get; }
+    DbSet<HospitalElderShare> HospitalElderShares { get; }
+    Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+}
+
+public interface IBillingStore
+{
+    DbSet<Agency> Agencies { get; }
+    DbSet<CaregiverProfile> Caregivers { get; }
+    DbSet<HospitalOrg> Hospitals { get; }
+    DbSet<HospitalCoordinator> HospitalCoordinators { get; }
+    DbSet<Elder> Elders { get; }
+    DbSet<FamilyProfile> Families { get; }
+    DbSet<CareEpisode> Episodes { get; }
+    DbSet<Assignment> Assignments { get; }
+    DbSet<Shift> Shifts { get; }
+    DbSet<Invoice> Invoices { get; }
+    DbSet<State> States { get; }
+    DbSet<AuditEvent> AuditEvents { get; }
+    Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+}
 
 public interface IAppDbContext
 {
@@ -37,12 +114,17 @@ public interface IAppDbContext
     DbSet<Country> Countries { get; }
     DbSet<State> States { get; }
     DbSet<District> Districts { get; }
+    DbSet<OrgDocument> OrgDocuments { get; }
+    DbSet<HospitalElderShare> HospitalElderShares { get; }
+    DbSet<DataAccessLog> DataAccessLogs { get; }
+    DbSet<IdentityRole> Roles { get; }
+    DbSet<IdentityUserRole<string>> UserRoles { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
 
 public interface IPhotoStore
 {
-    Task<string> SaveAsync(Stream content, string contentType, CancellationToken ct);
+    Task<(string Key, string ContentType)> SaveAsync(Stream content, CancellationToken ct);
     Task<(Stream Content, string ContentType)?> OpenAsync(string key, CancellationToken ct);
 }
 

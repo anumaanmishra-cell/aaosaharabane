@@ -14,6 +14,7 @@ const copy: Record<Lang, Record<string, string>> = {
     inbox: "Inbox",
     discharge: "Discharge",
     kyc: "KYC",
+    completeKyc: "Complete KYC",
     audit: "Audit",
     leave: "Leave",
     gst: "GST",
@@ -39,7 +40,9 @@ const copy: Record<Lang, Record<string, string>> = {
     assign: "Assign",
     visits: "Visits",
     feedback: "Feedback",
-    payments: "Payments"
+    payments: "Payments",
+    orgKyc: "Org KYC",
+    users: "Users"
   },
   hi: {
     help: "मदद",
@@ -52,6 +55,7 @@ const copy: Record<Lang, Record<string, string>> = {
     inbox: "इनबॉक्स",
     discharge: "डिस्चार्ज",
     kyc: "केवाईसी",
+    completeKyc: "केवाईसी पूरा करें",
     audit: "ऑडिट",
     leave: "छुट्टी",
     gst: "जीएसटी",
@@ -77,7 +81,9 @@ const copy: Record<Lang, Record<string, string>> = {
     assign: "असाइन",
     visits: "विज़िट",
     feedback: "फीडबैक",
-    payments: "पेमेंट"
+    payments: "पेमेंट",
+    orgKyc: "संस्था KYC",
+    users: "यूज़र"
   }
 };
 

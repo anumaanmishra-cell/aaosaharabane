@@ -22,7 +22,10 @@ public class ApplicationUser : IdentityUser
 {
     public string FullName { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
-    public bool WhatsAppOptOut { get; set; }
+    public bool WhatsAppOptOut { get; set; } = true;
+    public DateTime? AcceptedTermsAt { get; set; }
+    public bool ConsentHealthRecords { get; set; }
+    public DateTime? DeletionRequestedAt { get; set; }
     public ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
 }
 
@@ -58,7 +61,7 @@ public class FamilyProfile : IHasPostalAddress
     public ICollection<Elder> Elders { get; set; } = new List<Elder>();
 }
 
-public class Agency : IHasPostalAddress
+public class Agency : IHasPostalAddress, IHasAadhaar
 {
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
@@ -67,7 +70,14 @@ public class Agency : IHasPostalAddress
     public string? LegalName { get; set; }
     public string? Address { get; set; }
     public string? Pan { get; set; }
-    public string? SignerAadhaar { get; set; }
+    public AadhaarCheck Aadhaar { get; set; } = new();
+    public string? ClinicalLicenceNo { get; set; }
+    public string? ClinicalLicenceAuthority { get; set; }
+    public KycStatus KycStatus { get; set; } = KycStatus.Pending;
+    public string? KycReason { get; set; }
+    public string? Cin { get; set; }
+    public bool ClaimsClinicalNursing { get; set; }
+    public ICollection<OrgDocument> Documents { get; set; } = new List<OrgDocument>();
     public int? CountryId { get; set; }
     public int? StateId { get; set; }
     public int? DistrictId { get; set; }
@@ -102,7 +112,7 @@ public class Branch
     public Agency Agency { get; set; } = null!;
 }
 
-public class CaregiverProfile : IHasPostalAddress
+public class CaregiverProfile : IHasPostalAddress, IHasAadhaar
 {
     public int Id { get; set; }
     public string UserId { get; set; } = string.Empty;
@@ -125,7 +135,14 @@ public class CaregiverProfile : IHasPostalAddress
     public string? LegalName { get; set; }
     public string? Address { get; set; }
     public string? Pan { get; set; }
-    public string? Aadhaar { get; set; }
+    public AadhaarCheck Aadhaar { get; set; } = new();
+    public bool AadhaarConsent { get; set; }
+    public IdentityKind IdKind { get; set; } = IdentityKind.Aadhaar;
+    public string? AltIdNumber { get; set; }
+    public string? CouncilName { get; set; }
+    public string? CouncilNumber { get; set; }
+    public DateTime? CouncilExpiry { get; set; }
+    public string? Nuid { get; set; }
     public int? CountryId { get; set; }
     public int? StateId { get; set; }
     public int? DistrictId { get; set; }
@@ -149,6 +166,35 @@ public class CaregiverProfile : IHasPostalAddress
     public Agency? Agency { get; set; }
     public HospitalOrg? Hospital { get; set; }
     public ICollection<KycDocument> Documents { get; set; } = new List<KycDocument>();
+    public ICollection<CaregiverEducation> Education { get; set; } = new List<CaregiverEducation>();
+    public ICollection<CaregiverExperience> Experience { get; set; } = new List<CaregiverExperience>();
+}
+
+public class CaregiverEducation
+{
+    public int Id { get; set; }
+    public int CaregiverId { get; set; }
+    public string Qualification { get; set; } = string.Empty;
+    public string Institute { get; set; } = string.Empty;
+    public int YearCompleted { get; set; }
+    public int? DocumentId { get; set; }
+    public bool DetailsMatch { get; set; }
+    public CaregiverProfile Caregiver { get; set; } = null!;
+    public KycDocument? Document { get; set; }
+}
+
+public class CaregiverExperience
+{
+    public int Id { get; set; }
+    public int CaregiverId { get; set; }
+    public string Employer { get; set; } = string.Empty;
+    public string RoleTitle { get; set; } = string.Empty;
+    public DateTime StartedOn { get; set; }
+    public DateTime? EndedOn { get; set; }
+    public int? DocumentId { get; set; }
+    public bool DetailsMatch { get; set; }
+    public CaregiverProfile Caregiver { get; set; } = null!;
+    public KycDocument? Document { get; set; }
 }
 
 public class KycDocument
@@ -174,7 +220,7 @@ public class CarePhoto
     public CareEpisode Episode { get; set; } = null!;
 }
 
-public class HospitalOrg : IHasPostalAddress
+public class HospitalOrg : IHasPostalAddress, IHasAadhaar
 {
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
@@ -182,7 +228,14 @@ public class HospitalOrg : IHasPostalAddress
     public string? Gstin { get; set; }
     public string? LegalName { get; set; }
     public string? Pan { get; set; }
-    public string? SignerAadhaar { get; set; }
+    public AadhaarCheck Aadhaar { get; set; } = new();
+    public string? ClinicalLicenceNo { get; set; }
+    public string? ClinicalLicenceAuthority { get; set; }
+    public KycStatus KycStatus { get; set; } = KycStatus.Pending;
+    public string? KycReason { get; set; }
+    public string? Cin { get; set; }
+    public bool ClaimsClinicalNursing { get; set; }
+    public ICollection<OrgDocument> Documents { get; set; } = new List<OrgDocument>();
     public int? CountryId { get; set; }
     public int? StateId { get; set; }
     public int? DistrictId { get; set; }
@@ -196,6 +249,39 @@ public class HospitalOrg : IHasPostalAddress
     public District? District { get; set; }
 }
 
+public class OrgDocument
+{
+    public int Id { get; set; }
+    public int? AgencyId { get; set; }
+    public int? HospitalOrgId { get; set; }
+    public string Kind { get; set; } = "Gst";
+    public string Label { get; set; } = string.Empty;
+    public string? BlobKey { get; set; }
+    public string? ContentType { get; set; }
+    public bool DetailsMatch { get; set; }
+    public Agency? Agency { get; set; }
+    public HospitalOrg? Hospital { get; set; }
+}
+
+public class HospitalElderShare
+{
+    public int Id { get; set; }
+    public int HospitalOrgId { get; set; }
+    public int ElderId { get; set; }
+    public DateTime ConsentedAt { get; set; } = DateTime.UtcNow;
+    public HospitalOrg Hospital { get; set; } = null!;
+    public Elder Elder { get; set; } = null!;
+}
+
+public class DataAccessLog
+{
+    public int Id { get; set; }
+    public string UserId { get; set; } = string.Empty;
+    public string Action { get; set; } = string.Empty;
+    public string? Detail { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+}
+
 public class HospitalCoordinator
 {
     public int Id { get; set; }
@@ -206,7 +292,7 @@ public class HospitalCoordinator
     public HospitalOrg Hospital { get; set; } = null!;
 }
 
-public class Elder : IHasPostalAddress
+public class Elder : IHasPostalAddress, IHasAadhaar
 {
     public int Id { get; set; }
     public int FamilyId { get; set; }
@@ -216,7 +302,7 @@ public class Elder : IHasPostalAddress
     public string? Gender { get; set; }
     public string Address { get; set; } = string.Empty;
     public string City { get; set; } = "Delhi NCR";
-    public string? Aadhaar { get; set; }
+    public AadhaarCheck Aadhaar { get; set; } = new();
     public int? CountryId { get; set; }
     public int? StateId { get; set; }
     public int? DistrictId { get; set; }
@@ -235,6 +321,7 @@ public class Elder : IHasPostalAddress
     public bool ConsentPhotos { get; set; }
     public FamilyProfile Family { get; set; } = null!;
     public ICollection<CareEpisode> Episodes { get; set; } = new List<CareEpisode>();
+    public ICollection<HospitalElderShare> HospitalShares { get; set; } = new List<HospitalElderShare>();
 }
 
 public class CareEpisode

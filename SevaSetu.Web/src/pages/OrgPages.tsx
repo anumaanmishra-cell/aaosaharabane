@@ -1,10 +1,14 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import AddressFields, { emptyAddress, type AddressValue } from "../components/AddressFields";
 import { Badge, Card, EmptyState, Err, PageHeader, SearchableSelect, btnPrimary, btnSecondary, fieldClass, visitTone } from "../components/ui";
 import type { AdminKycPackDto, AdminKycQueueDto, InvoiceDto, StaffDto } from "../api/types";
 import { caregiverKind, kycStatus, visitStatus } from "../api/types";
+import { CouncilFields, IdentityFields } from "../components/IdentityFields";
+import { OfflineAadhaarForm, aadhaarSourceLabel } from "../components/OfflineAadhaarForm";
+import { kycKinds } from "../components/pageBits";
+import { BackgroundForms } from "./caregiver/BackgroundForms";
 
 interface ElderPick {
   id: number;
@@ -50,6 +54,8 @@ function kycTone(status: number): "amber" | "emerald" | "red" {
 }
 
 export function OrgStaffPage() {
+  const location = useLocation();
+  const staffBase = location.pathname.startsWith("/hospital") ? "/hospital" : "/agency";
   const [staff, setStaff] = useState<StaffDto[]>([]);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
@@ -63,6 +69,13 @@ export function OrgStaffPage() {
   const [hourly, setHourly] = useState("300");
   const [pan, setPan] = useState("");
   const [aadhaar, setAadhaar] = useState("");
+  const [aadhaarConsent, setAadhaarConsent] = useState(false);
+  const [idKind, setIdKind] = useState("aadhaar");
+  const [altId, setAltId] = useState("");
+  const [councilName, setCouncilName] = useState("");
+  const [council, setCouncil] = useState("");
+  const [councilExpiry, setCouncilExpiry] = useState("");
+  const [nuid, setNuid] = useState("");
   const [liveInOk, setLiveInOk] = useState(true);
   const [address, setAddress] = useState<AddressValue>(emptyAddress);
 
@@ -85,7 +98,14 @@ export function OrgStaffPage() {
         password,
         address,
         pan,
-        aadhaar,
+        aadhaar: idKind === "aadhaar" ? aadhaar : null,
+        aadhaarConsent,
+        idKind,
+        altIdNumber: idKind === "aadhaar" ? null : altId,
+        councilName: councilName || null,
+        councilNumber: council || null,
+        councilExpiry: councilExpiry || null,
+        nuid: kind === "0" ? nuid || null : null,
         kind: Number(kind),
         years: Number(years),
         languages,
@@ -93,7 +113,7 @@ export function OrgStaffPage() {
         hourlyRate: Number(hourly),
         liveInOk
       });
-      setSaved("Caregiver added. They can log in and upload KYC.");
+      setSaved("Caregiver added. Complete their KYC from the list.");
       setFullName("");
       setPhone("");
       setPassword("");
@@ -107,7 +127,7 @@ export function OrgStaffPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Staff" subtitle="Caregivers registered under you. They upload KYC; you pass or fail it." />
+      <PageHeader title="Staff" subtitle="Complete KYC for each caregiver, then Pass or Fail it." />
       <Err error={error} />
       {saved && <p className="text-sm text-emerald-700">{saved}</p>}
       {staff.length === 0 ? (
@@ -124,7 +144,14 @@ export function OrgStaffPage() {
                     {s.phone ? ` · ${s.phone}` : ""}
                   </p>
                 </div>
-                <Badge tone={kycTone(s.kycStatus)}>{kycStatus[s.kycStatus] ?? s.kycStatus}</Badge>
+                <div className="flex flex-col items-end gap-2">
+                  <Badge tone={kycTone(s.kycStatus)}>{kycStatus[s.kycStatus] ?? s.kycStatus}</Badge>
+                  {s.kycStatus !== 1 && (
+                    <Link className="text-sm text-brand-700" to={`${staffBase}/kyc/${s.id}`}>
+                      Complete KYC
+                    </Link>
+                  )}
+                </div>
               </Card>
             </li>
           ))}
@@ -154,8 +181,11 @@ export function OrgStaffPage() {
             <input type="checkbox" checked={liveInOk} onChange={(e) => setLiveInOk(e.target.checked)} />
             Live-in ok
           </label>
+          {(kind === "0" || kind === "3") && (
+            <CouncilFields kind={kind} councilName={councilName} setCouncilName={setCouncilName} council={council} setCouncil={setCouncil} councilExpiry={councilExpiry} setCouncilExpiry={setCouncilExpiry} nuid={nuid} setNuid={setNuid} />
+          )}
           <input className={fieldClass} placeholder="PAN" value={pan} onChange={(e) => setPan(e.target.value.toUpperCase())} required maxLength={10} />
-          <input className={fieldClass} placeholder="Aadhaar" value={aadhaar} onChange={(e) => setAadhaar(e.target.value)} required maxLength={12} inputMode="numeric" />
+          <IdentityFields idKind={idKind} setIdKind={setIdKind} aadhaar={aadhaar} setAadhaar={setAadhaar} aadhaarConsent={aadhaarConsent} setAadhaarConsent={setAadhaarConsent} altId={altId} setAltId={setAltId} consentLabel="Aadhaar consent" />
           <AddressFields value={address} onChange={setAddress} />
           <button className={btnPrimary}>Add caregiver</button>
         </form>
@@ -172,10 +202,10 @@ export function OrgKycQueue({ base }: { base: string }) {
   }, []);
   return (
     <div>
-      <PageHeader title="KYC review" subtitle="Staff who uploaded documents and wait for Pass or Fail." />
+      <PageHeader title="KYC review" subtitle="Pending staff, including those who have not uploaded a document yet." />
       <Err error={error} />
       {queue.length === 0 ? (
-        <EmptyState>No packs waiting. Staff upload documents from their KYC page.</EmptyState>
+        <EmptyState>No staff waiting. Add a caregiver, then complete their KYC.</EmptyState>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
           {queue.map((q) => (
@@ -237,11 +267,14 @@ export function OrgKycPack({ base }: { base: string }) {
       <Err error={error} />
       {pack.status === 2 && pack.reason && <p className="text-sm text-red-800">Last fail reason: {pack.reason}</p>}
       <Card>
-        <p className="text-sm text-slate-700">PAN {pack.pan ?? "—"} · Aadhaar {pack.aadhaar ?? "—"}</p>
+        <p className="text-sm text-slate-700">PAN {pack.pan ?? "—"} · Aadhaar {pack.aadhaar ?? "—"} · {aadhaarSourceLabel(pack.aadhaarSource)}{pack.aadhaarVerifiedName ? ` · ${pack.aadhaarVerifiedName}` : ""}</p>
+        <p className="text-sm text-slate-700">{pack.kind === 3 ? "Physiotherapy council" : "Nursing council"} {pack.councilName ?? "—"} · {pack.kind === 3 ? "Reg. no." : "RN/RM"} {pack.councilNumber ?? "—"} · Expiry {pack.councilExpiry?.slice(0, 10) ?? "—"}{pack.kind === 0 ? ` · NUID ${pack.nuid ?? "—"}` : ""}</p>
         <p className="mt-1 text-sm text-slate-600">
           {[pack.houseNumber, pack.line1, pack.city, pack.state, pack.pincode].filter(Boolean).join(", ")}
         </p>
       </Card>
+      <StaffKycEditor id={id ?? ""} pack={pack} onDone={load} />
+      <StaffPassChecklist pack={pack} />
       <div className="grid gap-3 sm:grid-cols-2">
         {pack.documents.map((d) => (
           <OrgDocTile key={d.id} id={d.id} label={d.label} kind={d.kind} />
@@ -258,6 +291,120 @@ export function OrgKycPack({ base }: { base: string }) {
           </button>
         </div>
       </Card>
+    </div>
+  );
+}
+
+function StaffKycEditor({ id, pack, onDone }: { id: string; pack: AdminKycPackDto; onDone: () => void }) {
+  const nursing = pack.kind === 0 || pack.kind === 3;
+  const slots = kycKinds.filter((slot) => slot.kind !== "Certificate" || nursing);
+  const base = `/org/staff/${id}/kyc`;
+  const [name, setName] = useState(pack.councilName ?? "");
+  const [number, setNumber] = useState(pack.councilNumber ?? "");
+  const [expiry, setExpiry] = useState((pack.councilExpiry ?? "").slice(0, 10));
+  const [nuid, setNuid] = useState(pack.nuid ?? "");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+  async function saveLicence(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    try {
+      await api.post(`/org/staff/${id}/practice-licence`, { councilName: name, councilNumber: number, councilExpiry: expiry, nuid: pack.kind === 0 ? nuid || null : null });
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed");
+    }
+  }
+  async function upload(kind: string, file: File | undefined) {
+    if (!file) return;
+    setBusy(kind);
+    setError("");
+    const body = new FormData();
+    body.append("file", file);
+    body.append("kind", kind);
+    try {
+      await api.post(base, body);
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed");
+    } finally {
+      setBusy("");
+    }
+  }
+  return (
+    <div className="space-y-4">
+      <Err error={error} />
+      <OfflineAadhaarForm
+        verifiedAt={pack.aadhaarVerifiedAt}
+        verifiedName={pack.aadhaarVerifiedName}
+        masked={pack.aadhaar}
+        postTo={`/org/staff/${id}/aadhaar-offline`}
+        onDone={onDone}
+      />
+      {nursing && (
+        <Card>
+          <form className="space-y-2" onSubmit={saveLicence}>
+            <p className="font-medium text-slate-800">{pack.kind === 3 ? "State physiotherapy council" : "State nursing council"}</p>
+            <input className={fieldClass} placeholder={pack.kind === 3 ? "Council name" : "State nursing council"} value={name} onChange={(e) => setName(e.target.value)} required />
+            <input className={fieldClass} placeholder={pack.kind === 3 ? "Registration number" : "RN/RM number"} value={number} onChange={(e) => setNumber(e.target.value)} required />
+            <input className={fieldClass} type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} required />
+            {pack.kind === 0 && <input className={fieldClass} placeholder="NUID (optional)" value={nuid} onChange={(e) => setNuid(e.target.value)} />}
+            <button className={btnPrimary}>Save licence</button>
+          </form>
+        </Card>
+      )}
+      <BackgroundForms nursing={nursing} education={pack.education ?? []} experience={pack.experience ?? []} onDone={onDone} base={base} />
+      {slots.map((slot) => (
+        <Card key={slot.kind}>
+          <form
+            className="space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const input = (e.target as HTMLFormElement).elements.namedItem("file") as HTMLInputElement;
+              upload(slot.kind, input.files?.[0]);
+            }}
+          >
+            <p className="font-medium text-slate-800">
+              {slot.kind === "Certificate" ? (pack.kind === 3 ? "State physiotherapy council certificate" : "State nursing council certificate") : slot.label}
+            </p>
+            <input name="file" type="file" accept="image/jpeg,image/png,image/webp" required />
+            <button className={btnPrimary} disabled={busy === slot.kind}>Save</button>
+          </form>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function StaffPassChecklist({ pack }: { pack: AdminKycPackDto }) {
+  const blocks: string[] = [];
+  const clinical = pack.kind === 0 || pack.kind === 3;
+  if (clinical) {
+    if (!pack.councilName?.trim()) blocks.push(pack.kind === 3 ? "State physiotherapy council name" : "State nursing council name");
+    if (!pack.councilNumber?.trim()) blocks.push(pack.kind === 3 ? "Physiotherapy council number" : "RN/RM number");
+    const expiry = pack.councilExpiry?.slice(0, 10);
+    const today = new Date().toISOString().slice(0, 10);
+    if (!expiry || expiry < today) blocks.push("A council expiry that is today or later");
+    if (!pack.documents.some((d) => d.kind === "Certificate")) blocks.push("Council certificate photo");
+    if (!(pack.education ?? []).some((e) => e.detailsMatch && e.documentId))
+      blocks.push(pack.kind === 3 ? "A confirmed physiotherapy qualification and certificate" : "A confirmed nursing qualification and certificate");
+  }
+  if ((pack.kind === 1 || pack.kind === 2) && !(pack.education ?? []).some((e) => e.detailsMatch && e.documentId) && !(pack.experience ?? []).some((e) => e.detailsMatch && e.documentId))
+    blocks.push("A confirmed training certificate or work record");
+  if ((pack.idKind ?? 0) === 0) {
+    if (!pack.aadhaarVerifiedAt || !pack.aadhaarSource) blocks.push("UIDAI offline eKYC. Only the last 4 digits are stored.");
+  } else if (!pack.altIdNumber?.trim()) {
+    blocks.push("Passport, voter ID, or driving licence number");
+  }
+  if (blocks.length === 0) return <p className="text-sm text-emerald-700">Nothing is blocking Pass.</p>;
+  return (
+    <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
+      <p className="font-medium">Pass is blocked until:</p>
+      <ul className="mt-1 list-disc pl-5">
+        {blocks.map((b) => (
+          <li key={b}>{b}</li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -6,26 +6,30 @@ import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
 import { AdminHome, AdminKycPack } from "./pages/AdminKycPages";
 import { AdminAudit } from "./pages/AdminAuditPage";
-import {
-  AgencyHome,
-  CaregiverHome,
-  CaregiverKyc,
-  ElderHome,
-  EpisodeDesk,
-  FamilyBills,
-  FamilyHome,
-  FamilySearch,
-  GstForm,
-  HospitalHome,
-  InboxPage
-} from "./pages/AppPages";
+import { AgencyHome } from "./pages/agency/AgencyHome";
+import { GstForm } from "./pages/agency/GstForm";
+import { CaregiverHome } from "./pages/caregiver/CaregiverHome";
+import { CaregiverKyc } from "./pages/caregiver/CaregiverKyc";
+import { ElderHome } from "./pages/elder/ElderHome";
+import { EpisodeDesk } from "./pages/EpisodeDesk";
+import { FamilyBills } from "./pages/family/FamilyBills";
+import { FamilyHome } from "./pages/family/FamilyHome";
+import { FamilySearch } from "./pages/family/FamilySearch";
+import { HospitalHome } from "./pages/hospital/HospitalHome";
+import { InboxPage } from "./pages/InboxPage";
 import { OrgAssignPage, OrgFeedbackPage, OrgKycPack, OrgKycQueue, OrgPaymentsPage, OrgStaffPage, OrgVisitsPage } from "./pages/OrgPages";
+import { DpdpNoticePage, GrievancePage, PrivacyPage, TermsPage } from "./pages/LegalPages";
+import { AdminOrgPack, AdminOrgQueue, AdminUsersPage, OrgVerifyPage } from "./pages/CompliancePages";
 
 export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
         <Routes>
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/dpdp" element={<DpdpNoticePage />} />
+          <Route path="/grievance" element={<GrievancePage />} />
           <Route element={<GuestOnly />}>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
@@ -61,6 +65,7 @@ export default function App() {
                     { to: "/agency/visits", label: "visits" },
                     { to: "/agency/feedback", label: "feedback" },
                     { to: "/agency/payments", label: "payments" },
+                    { to: "/agency/verify", label: "orgKyc" },
                     { to: "/agency/gst", label: "gst" }
                   ]}
                 />
@@ -75,6 +80,7 @@ export default function App() {
               <Route path="/agency/visits" element={<OrgVisitsPage />} />
               <Route path="/agency/feedback" element={<OrgFeedbackPage />} />
               <Route path="/agency/payments" element={<OrgPaymentsPage />} />
+              <Route path="/agency/verify" element={<OrgVerifyPage />} />
               <Route path="/agency/gst" element={<GstForm />} />
             </Route>
           </Route>
@@ -90,7 +96,8 @@ export default function App() {
                     { to: "/hospital/assign", label: "assign" },
                     { to: "/hospital/visits", label: "visits" },
                     { to: "/hospital/feedback", label: "feedback" },
-                    { to: "/hospital/payments", label: "payments" }
+                    { to: "/hospital/payments", label: "payments" },
+                    { to: "/hospital/verify", label: "orgKyc" }
                   ]}
                 />
               }
@@ -103,12 +110,16 @@ export default function App() {
               <Route path="/hospital/visits" element={<OrgVisitsPage />} />
               <Route path="/hospital/feedback" element={<OrgFeedbackPage />} />
               <Route path="/hospital/payments" element={<OrgPaymentsPage />} />
+              <Route path="/hospital/verify" element={<OrgVerifyPage />} />
             </Route>
           </Route>
           <Route element={<RequireRole role="PlatformAdmin" />}>
-            <Route element={<RoleLayout title="Admin" links={[{ to: "/admin", label: "kyc" }, { to: "/admin/audit", label: "audit" }]} />}>
+            <Route element={<RoleLayout title="Admin" links={[{ to: "/admin", label: "kyc" }, { to: "/admin/orgs", label: "orgKyc" }, { to: "/admin/users", label: "users" }, { to: "/admin/audit", label: "audit" }]} />}>
               <Route path="/admin" element={<AdminHome />} />
               <Route path="/admin/kyc/:id" element={<AdminKycPack />} />
+              <Route path="/admin/orgs" element={<AdminOrgQueue />} />
+              <Route path="/admin/orgs/:kind/:id" element={<AdminOrgPack />} />
+              <Route path="/admin/users" element={<AdminUsersPage />} />
               <Route path="/admin/audit" element={<AdminAudit />} />
             </Route>
           </Route>

@@ -79,17 +79,125 @@ public class LookupService
         return value;
     }
 
-    public static string RequireAadhaar(string? aadhaar)
+    public static string MaskAadhaar(string? aadhaar)
     {
         var value = RegexDigits(aadhaar);
-        if (value.Length != 12) throw new AppException("Aadhaar must be 12 digits.");
+        if (value.Length == 4) return value;
+        if (value.Length != 12) throw new AppException("Aadhaar must be 12 digits, or already stored as last 4.");
+        return value[^4..];
+    }
+
+    public static string DisplayAadhaar(string? stored)
+    {
+        var last4 = RegexDigits(stored);
+        if (last4.Length == 0) return "—";
+        if (last4.Length > 4) last4 = last4[^4..];
+        return $"XXXX-XXXX-{last4}";
+    }
+
+    public static string? OptionalAadhaar(string? aadhaar, bool consent)
+    {
+        var value = RegexDigits(aadhaar);
+        if (value.Length == 0) return null;
+        if (!consent) throw new AppException("Consent is required to use Aadhaar. You can use passport, voter ID, or driving licence instead.");
+        return MaskAadhaar(value);
+    }
+
+    public static IdentityKind ParseIdKind(string? kind)
+    {
+        return (kind ?? "").Trim().ToLowerInvariant() switch
+        {
+            "aadhaar" or "0" => IdentityKind.Aadhaar,
+            "passport" or "1" => IdentityKind.Passport,
+            "voter" or "2" => IdentityKind.Voter,
+            "dl" or "licence" or "license" or "3" => IdentityKind.Dl,
+            _ => IdentityKind.Aadhaar
+        };
+    }
+
+    public static (IdentityKind Kind, string? AadhaarLast4, string? AltId) RequireIdentity(string? aadhaar, bool aadhaarConsent, string? idKind, string? altId)
+    {
+        var kind = ParseIdKind(idKind);
+        var masked = OptionalAadhaar(aadhaar, aadhaarConsent);
+        if (kind == IdentityKind.Aadhaar)
+        {
+            if (masked is null) throw new AppException("Give Aadhaar with consent, or choose passport, voter ID, or driving licence.");
+            return (IdentityKind.Aadhaar, masked, null);
+        }
+        var number = (altId ?? "").Trim().ToUpperInvariant();
+        if (number.Length < 6) throw new AppException("Enter a valid passport, voter ID, or driving licence number.");
+        return (kind, masked, number);
+    }
+
+    public static void RequireClinicalCouncil(CaregiverKind kind, string? councilName, string? number, DateTime? expiry)
+    {
+        if (!CareKinds.IsClinical(kind)) return;
+        var name = (councilName ?? "").Trim();
+        var reg = (number ?? "").Trim();
+        if (name.Length < 3)
+            throw new AppException(kind == CaregiverKind.Physio
+                ? "Enter the state physiotherapy council."
+                : "Enter the state nursing council.");
+        if (reg.Length < 3)
+            throw new AppException(kind == CaregiverKind.Physio
+                ? "Enter the state physiotherapy council registration number."
+                : "Enter the state nursing council RN/RM number.");
+        if (expiry is null)
+            throw new AppException("Enter the council registration expiry.");
+        if (expiry.Value.Date < DateTime.UtcNow.Date)
+            throw new AppException("Council registration has expired.");
+    }
+
+    public static string? OptionalNuid(CaregiverKind kind, string? nuid)
+    {
+        var value = (nuid ?? "").Trim().ToUpperInvariant();
+        if (value.Length == 0) return null;
+        if (kind != CaregiverKind.Nurse)
+            throw new AppException("NUID is only for a nurse. A physio uses the state physiotherapy council number.");
+        if (value.Length is < 6 or > 20 || !System.Text.RegularExpressions.Regex.IsMatch(value, "^[A-Z0-9]+$"))
+            throw new AppException("NUID must be 6 to 20 letters or digits.");
         return value;
+    }
+
+    public static (string? Number, string? Authority) RequireClinicalLicence(bool claims, string? number, string? authority)
+    {
+        if (!claims) return (null, null);
+        var no = (number ?? "").Trim();
+        var who = (authority ?? "").Trim();
+        if (no.Length < 3)
+            throw new AppException("Enter the clinical establishment or nursing-home licence number.");
+        if (who.Length < 3)
+            throw new AppException("Enter the authority that issued the clinical licence.");
+        return (no, who);
+    }
+
+    public static void RequireTerms(bool accepted)
+    {
+        if (!accepted) throw new AppException("Accept the Terms and Privacy notice to continue.");
+    }
+
+    public static void RequireAdult(int age)
+    {
+        if (age < 18) throw new AppException("This app is for adults 18 and over. Do not add a minor.");
     }
 
     public static string RequireGstin(string? gstin)
     {
         var value = (gstin ?? "").Trim().ToUpperInvariant();
         if (value.Length != 15) throw new AppException("GSTIN must be 15 characters.");
+        if (!System.Text.RegularExpressions.Regex.IsMatch(value, "^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$"))
+            throw new AppException("GSTIN format is invalid.");
+        const string map = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        var sum = 0;
+        for (var i = 0; i < 14; i++)
+        {
+            var code = map.IndexOf(value[i]);
+            if (code < 0) throw new AppException("GSTIN format is invalid.");
+            var prod = code * ((i % 2) + 1);
+            sum += prod / 36 + prod % 36;
+        }
+        var check = (36 - (sum % 36)) % 36;
+        if (value[14] != map[check]) throw new AppException("GSTIN checksum is invalid.");
         return value;
     }
 

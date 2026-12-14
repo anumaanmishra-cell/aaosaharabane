@@ -3,7 +3,8 @@ import { homeFor, isValidRole, useAuth } from "./AuthContext";
 import type { Role } from "../api/types";
 
 export function RequireRole({ role }: { role: Role | Role[] }) {
-  const { role: current } = useAuth();
+  const { ready, role: current } = useAuth();
+  if (!ready) return null;
   if (!isValidRole(current)) return <Navigate to="/login" replace />;
   const allowed = Array.isArray(role) ? role : [role];
   if (!allowed.includes(current)) return <Navigate to="/login" replace />;
@@ -11,7 +12,8 @@ export function RequireRole({ role }: { role: Role | Role[] }) {
 }
 
 export function GuestOnly() {
-  const { role } = useAuth();
+  const { ready, role } = useAuth();
+  if (!ready) return null;
   if (isValidRole(role)) return <Navigate to={homeFor(role)} replace />;
   return <Outlet />;
 }

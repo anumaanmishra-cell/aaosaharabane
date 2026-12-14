@@ -17,6 +17,18 @@ public static class FamilyExcel
         Sheet(wb, "CareLogs",
             ["Id", "LogDate", "ComfortScore", "Meals", "Mobility", "Note"],
             data.Logs.Select(l => new object?[] { l.Id, l.LogDate, l.ComfortScore, l.Meals, l.Mobility, l.Note }));
+        Sheet(wb, "MAR",
+            ["Id", "Drug", "Dose", "ScheduledAt", "Status", "Witness"],
+            (data.Mar ?? []).Select(m => new object?[] { m.Id, m.Drug, m.Dose, m.ScheduledAt, m.Status.ToString(), m.WitnessName }));
+        Sheet(wb, "Vitals",
+            ["Id", "LogDate", "Systolic", "Diastolic", "Pulse", "TempC", "Sugar"],
+            (data.Vitals ?? []).Select(v => new object?[] { v.Id, v.LogDate, v.Systolic, v.Diastolic, v.Pulse, v.TempC, v.Sugar }));
+        Sheet(wb, "Incidents",
+            ["Id", "Kind", "Note", "At"],
+            (data.Incidents ?? []).Select(i => new object?[] { i.Id, i.Kind.ToString(), i.Note, i.At }));
+        Sheet(wb, "Invoices",
+            ["Id", "Number", "Total", "Tax", "Status", "IssuedAt"],
+            (data.Invoices ?? []).Select(i => new object?[] { i.Id, i.Number, i.Total, i.Tax, i.PaymentStatus.ToString(), i.IssuedAt }));
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return ms.ToArray();

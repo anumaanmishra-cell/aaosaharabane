@@ -11,15 +11,17 @@ public class CareOrgService
     private readonly ICurrentUser _current;
     private readonly UserManager<ApplicationUser> _users;
     private readonly LookupService _lookup;
-    private readonly CareService _care;
+    private readonly CareAccess _care;
+    private readonly KycService _kyc;
 
-    public CareOrgService(IAppDbContext db, ICurrentUser current, UserManager<ApplicationUser> users, LookupService lookup, CareService care)
+    public CareOrgService(IAppDbContext db, ICurrentUser current, UserManager<ApplicationUser> users, LookupService lookup, CareAccess care, KycService kyc)
     {
         _db = db;
         _current = current;
         _users = users;
         _lookup = lookup;
         _care = care;
+        _kyc = kyc;
     }
 
     public record OrgScope(int? AgencyId, int? HospitalOrgId);
@@ -60,8 +62,9 @@ public class CareOrgService
     {
         var org = await RequireOrgAsync(ct);
         var addr = await _lookup.ResolveAddressAsync(req.Address, ct);
+        LookupService.RequireClinicalCouncil(req.Kind, req.CouncilName, req.CouncilNumber, req.CouncilExpiry);
         var pan = LookupService.RequirePan(req.Pan);
-        var aadhaar = LookupService.RequireAadhaar(req.Aadhaar);
+        var id = LookupService.RequireIdentity(req.Aadhaar, req.AadhaarConsent, req.IdKind, req.AltIdNumber);
         var phone = AuthService.NormalizePhone(req.Phone);
         if (phone.Length < 8) throw new AppException("Valid mobile number is required.");
         if (await _users.Users.AnyAsync(u => u.PhoneNumber == phone, ct))
@@ -91,7 +94,14 @@ public class CareOrgService
             LiveInOk = req.LiveInOk,
             KycStatus = KycStatus.Pending,
             Pan = pan,
-            Aadhaar = aadhaar,
+            Aadhaar = AadhaarCheck.FromLast4(id.AadhaarLast4),
+            AadhaarConsent = req.AadhaarConsent && id.AadhaarLast4 != null,
+            IdKind = id.Kind,
+            AltIdNumber = id.AltId,
+            CouncilName = string.IsNullOrWhiteSpace(req.CouncilName) ? null : req.CouncilName.Trim(),
+            CouncilNumber = string.IsNullOrWhiteSpace(req.CouncilNumber) ? null : req.CouncilNumber.Trim(),
+            CouncilExpiry = req.CouncilExpiry,
+            Nuid = LookupService.OptionalNuid(req.Kind, req.Nuid),
             Address = LookupService.FormatLine(addr),
             AgencyId = org.AgencyId,
             HospitalOrgId = org.HospitalOrgId
@@ -106,7 +116,7 @@ public class CareOrgService
     {
         var org = await RequireOrgAsync(ct);
         return await StaffQuery(org)
-            .Where(c => c.KycStatus == KycStatus.Pending && c.Documents.Any())
+            .Where(c => c.KycStatus == KycStatus.Pending)
             .Select(c => new AdminKycQueueDto(c.Id, c.User.FullName, c.Phone, c.City, c.Kind, c.Documents.Count()))
             .ToListAsync(ct);
     }
@@ -115,33 +125,83 @@ public class CareOrgService
     {
         var org = await RequireOrgAsync(ct);
         var cg = await _db.Caregivers.Include(c => c.User).Include(c => c.Documents)
+            .Include(c => c.Education).Include(c => c.Experience)
             .Include(c => c.Country).Include(c => c.State).Include(c => c.District)
             .FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
             ?? throw new AppException("Not found.", 404);
         if (!OwnsStaff(cg, org)) throw new AppException("Not found.", 404);
-        var docs = cg.Documents.OrderByDescending(d => d.Id).Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType)).ToList();
-        return new AdminKycPackDto(
-            cg.Id, cg.User.FullName, cg.Phone, cg.City, cg.Kind, cg.Years, cg.Languages, cg.Gender,
-            cg.HourlyRate, cg.LiveInDayRate, cg.LiveInOk, cg.Pan, cg.Aadhaar,
-            cg.Pincode, cg.HouseNumber, cg.Line1, cg.Line2, cg.Nearby,
-            cg.Country?.Name, cg.State?.Name, cg.District?.Name,
-            cg.KycStatus, cg.KycReason, docs);
+        var docs = cg.Documents.OrderByDescending(d => d.Id).Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType, false)).ToList();
+        return KycService.MapKycPack(cg, docs);
     }
 
     public async Task SetKycAsync(int caregiverId, KycDecisionRequest req, CancellationToken ct)
     {
         var org = await RequireOrgAsync(ct);
-        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
+        var cg = await _db.Caregivers.Include(c => c.Documents).Include(c => c.Education).Include(c => c.Experience)
+            .FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
             ?? throw new AppException("Not found.", 404);
         if (!OwnsStaff(cg, org)) throw new AppException("Not found.", 404);
         if (req.Status is not (KycStatus.Passed or KycStatus.Failed))
             throw new AppException("Use Pass or Fail.");
         if (req.Status == KycStatus.Failed && string.IsNullOrWhiteSpace(req.Reason))
             throw new AppException("Write a reason when KYC fails.");
+        if (req.Status == KycStatus.Passed)
+            KycService.AssertPassCaregiver(cg);
         cg.KycStatus = req.Status;
         cg.KycReason = req.Status == KycStatus.Failed ? req.Reason!.Trim() : null;
         await _db.SaveChangesAsync(ct);
         await _care.AuditAsync(req.Status == KycStatus.Passed ? "org.kyc.pass" : "org.kyc.fail", null, ct);
+    }
+
+    public async Task<CaregiverProfile> OwnStaffAsync(int caregiverId, CancellationToken ct)
+    {
+        var org = await RequireOrgAsync(ct);
+        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
+            ?? throw new AppException("Not found.", 404);
+        if (!OwnsStaff(cg, org)) throw new AppException("Not found.", 404);
+        return cg;
+    }
+
+    public async Task UploadStaffKycAsync(int caregiverId, string kind, Stream content, CancellationToken ct)
+    {
+        await OwnStaffAsync(caregiverId, ct);
+        await _kyc.UploadKycDocumentForAsync(caregiverId, kind, content, ct);
+    }
+
+    public async Task AddStaffEducationAsync(int caregiverId, string qualification, string institute, int year, Stream content, CancellationToken ct)
+    {
+        await OwnStaffAsync(caregiverId, ct);
+        await _kyc.AddEducationForAsync(caregiverId, qualification, institute, year, content, ct);
+    }
+
+    public async Task ConfirmStaffEducationAsync(int caregiverId, int id, CancellationToken ct)
+    {
+        await OwnStaffAsync(caregiverId, ct);
+        await _kyc.ConfirmEducationForAsync(caregiverId, id, ct);
+    }
+
+    public async Task AddStaffExperienceAsync(int caregiverId, string employer, string roleTitle, DateTime startedOn, DateTime? endedOn, Stream content, CancellationToken ct)
+    {
+        await OwnStaffAsync(caregiverId, ct);
+        await _kyc.AddExperienceForAsync(caregiverId, employer, roleTitle, startedOn, endedOn, content, ct);
+    }
+
+    public async Task ConfirmStaffExperienceAsync(int caregiverId, int id, CancellationToken ct)
+    {
+        await OwnStaffAsync(caregiverId, ct);
+        await _kyc.ConfirmExperienceForAsync(caregiverId, id, ct);
+    }
+
+    public async Task UpdateStaffLicenceAsync(int caregiverId, PracticeLicenceRequest req, CancellationToken ct)
+    {
+        await OwnStaffAsync(caregiverId, ct);
+        await _kyc.UpdatePracticeLicenceForAsync(caregiverId, req, ct);
+    }
+
+    public async Task<AadhaarCheckDto> SubmitStaffOfflineKycAsync(int caregiverId, byte[] payload, string? shareCode, CancellationToken ct)
+    {
+        await OwnStaffAsync(caregiverId, ct);
+        return await _kyc.SubmitOfflineKycForAsync(caregiverId, payload, shareCode, ct);
     }
 
     public async Task AssertOwnsKycDocAsync(int docId, CancellationToken ct)
@@ -154,10 +214,13 @@ public class CareOrgService
 
     public async Task<List<OrgElderPickDto>> SearchEldersAsync(string? q, CancellationToken ct)
     {
-        await RequireOrgAsync(ct);
+        var org = await RequireOrgAsync(ct);
         var term = (q ?? "").Trim();
         if (term.Length < 2) return [];
-        return await _db.Elders.Include(e => e.Family).ThenInclude(f => f.User)
+        var rows = _db.Elders.Include(e => e.Family).ThenInclude(f => f.User).AsQueryable();
+        if (org.HospitalOrgId is int hid)
+            rows = rows.Where(e => e.HospitalShares.Any(s => s.HospitalOrgId == hid));
+        return await rows
             .Where(e => e.FullName.Contains(term) || (e.Family.User.FullName.Contains(term)))
             .OrderBy(e => e.FullName)
             .Take(20)
@@ -189,6 +252,8 @@ public class CareOrgService
         if (req.EndAt <= req.StartAt) throw new AppException("Shift end must be after start.");
         var elder = await _db.Elders.FirstOrDefaultAsync(e => e.Id == req.ElderId, ct)
             ?? throw new AppException("Elder not found.", 404);
+        if (org.HospitalOrgId is int hid && !await _db.HospitalElderShares.AnyAsync(s => s.ElderId == elder.Id && s.HospitalOrgId == hid, ct))
+            throw new AppException("The family has not shared this elder with your hospital.");
         var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == req.CaregiverId, ct)
             ?? throw new AppException("Caregiver not found.", 404);
         if (!OwnsStaff(cg, org)) throw new AppException("That caregiver is not on your staff.", 403);
@@ -213,7 +278,7 @@ public class CareOrgService
         else
         {
             if (org.AgencyId is int aid) episode.AgencyId = aid;
-            if (org.HospitalOrgId is int hid) episode.HospitalOrgId = hid;
+            if (org.HospitalOrgId is not null) episode.HospitalOrgId = org.HospitalOrgId;
         }
 
         var active = await _db.Assignments.AnyAsync(a => a.EpisodeId == episode.Id && a.CaregiverId == cg.Id && a.Active, ct);

@@ -1,12 +1,27 @@
 import axios, { type AxiosError } from "axios";
 import type { AuthResponse } from "./types";
+import { getAccessToken, roleFromToken, setAccessToken } from "./session";
 
-const baseURL = `${import.meta.env.VITE_API_URL ?? "http://localhost:5300"}/api/v1`;
+export const apiBase = import.meta.env.DEV ? "/api/v1" : `${import.meta.env.VITE_API_URL ?? ""}/api/v1`;
 
-export const api = axios.create({ baseURL });
+export const api = axios.create({ baseURL: apiBase, withCredentials: true });
+
+const cache = new Map<string, { at: number; data: unknown }>();
+
+export async function cachedGet<T>(path: string, ttlMs = 20000): Promise<T> {
+  const hit = cache.get(path);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.data as T;
+  const { data } = await api.get<T>(path);
+  cache.set(path, { at: Date.now(), data });
+  return data;
+}
+
+export function invalidateGet(path: string) {
+  cache.delete(path);
+}
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("accessToken");
+  const token = getAccessToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
   if (typeof FormData !== "undefined" && config.data instanceof FormData) {
     delete config.headers["Content-Type"];
@@ -38,7 +53,7 @@ api.interceptors.response.use(
     });
     const token = await refreshing;
     if (!token) {
-      localStorage.clear();
+      setAccessToken(null);
       window.location.href = "/login";
       return Promise.reject(error);
     }
@@ -48,10 +63,13 @@ api.interceptors.response.use(
 );
 
 async function refreshAccess(): Promise<string | null> {
-  const refreshToken = localStorage.getItem("refreshToken");
-  if (!refreshToken) return null;
-  const { data } = await axios.post<AuthResponse>(`${baseURL}/auth/refresh`, { refreshToken });
-  localStorage.setItem("accessToken", data.accessToken);
-  localStorage.setItem("refreshToken", data.refreshToken);
-  return data.accessToken;
+  try {
+    const { data } = await axios.post<AuthResponse>(`${apiBase}/auth/refresh`, {}, { withCredentials: true });
+    if (!roleFromToken(data.accessToken)) return null;
+    setAccessToken(data.accessToken);
+    return data.accessToken;
+  } catch {
+    setAccessToken(null);
+    return null;
+  }
 }

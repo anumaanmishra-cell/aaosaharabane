@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { homeFor, useAuth } from "../auth/AuthContext";
 import AddressFields, { emptyAddress, type AddressValue } from "../components/AddressFields";
+import { CouncilFields, IdentityFields } from "../components/IdentityFields";
 import { btnPrimary, fieldClass } from "../components/ui";
 
 interface RoleOption {
@@ -31,6 +32,19 @@ export default function RegisterPage() {
   const [legalName, setLegalName] = useState("");
   const [pan, setPan] = useState("");
   const [aadhaar, setAadhaar] = useState("");
+  const [aadhaarConsent, setAadhaarConsent] = useState(false);
+  const [idKind, setIdKind] = useState("aadhaar");
+  const [altId, setAltId] = useState("");
+  const [councilName, setCouncilName] = useState("");
+  const [council, setCouncil] = useState("");
+  const [councilExpiry, setCouncilExpiry] = useState("");
+  const [nuid, setNuid] = useState("");
+  const [claimsClinical, setClaimsClinical] = useState(false);
+  const [licenceNo, setLicenceNo] = useState("");
+  const [licenceAuthority, setLicenceAuthority] = useState("");
+  const [accepted, setAccepted] = useState(false);
+  const [consentHealth, setConsentHealth] = useState(false);
+  const [consentWhatsApp, setConsentWhatsApp] = useState(false);
   const [gstin, setGstin] = useState("");
   const [kind, setKind] = useState("1");
   const [address, setAddress] = useState<AddressValue>(emptyAddress);
@@ -49,7 +63,8 @@ export default function RegisterPage() {
 
   const orgRole = role === "agency" || role === "hospital";
   const needsPan = role === "caregiver" || orgRole;
-  const needsAadhaar = role === "caregiver" || role === "elder" || orgRole;
+  const needsIdentity = role === "caregiver" || role === "elder";
+  const clinical = role === "caregiver" && (kind === "0" || kind === "3");
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -60,19 +75,24 @@ export default function RegisterPage() {
       return;
     }
     try {
-      const payload: Record<string, unknown> = { fullName, phone, password, address };
-      if (role === "caregiver") Object.assign(payload, { pan, aadhaar, kind: Number(kind), years: 1, hourlyRate: 250, liveInOk: true });
-      if (role === "agency") Object.assign(payload, { agencyName: org, legalName: legalName || org, pan, gstin, signerAadhaar: aadhaar });
-      if (role === "hospital") Object.assign(payload, { hospitalName: org, legalName: legalName || org, pan, gstin, signerAadhaar: aadhaar });
+      const payload: Record<string, unknown> = { fullName, phone, password, address, acceptedTerms: accepted, consentWhatsApp, aadhaarConsent };
+      if (role === "caregiver") Object.assign(payload, { pan, aadhaar: idKind === "aadhaar" ? aadhaar : null, idKind, altIdNumber: idKind === "aadhaar" ? null : altId, kind: Number(kind), years: 1, hourlyRate: 250, liveInOk: true, councilName: councilName || null, councilNumber: council || null, councilExpiry: councilExpiry || null, nuid: kind === "0" ? nuid || null : null });
+      if (role === "agency") Object.assign(payload, { agencyName: org, legalName: legalName || org, pan, gstin, signerAadhaar: aadhaar || null, claimsClinicalNursing: claimsClinical, clinicalLicenceNo: licenceNo || null, clinicalLicenceAuthority: licenceAuthority || null });
+      if (role === "hospital") Object.assign(payload, { hospitalName: org, legalName: legalName || org, pan, gstin, signerAadhaar: aadhaar || null, claimsClinicalNursing: claimsClinical, clinicalLicenceNo: licenceNo || null, clinicalLicenceAuthority: licenceAuthority || null });
       if (role === "elder") {
-        payload.aadhaar = aadhaar;
+        payload.aadhaar = idKind === "aadhaar" ? aadhaar : null;
+        payload.idKind = idKind;
+        payload.altIdNumber = idKind === "aadhaar" ? null : altId;
         payload.age = Number(age);
         payload.gender = gender;
         payload.conditions = conditions || null;
         payload.allergies = allergies || null;
+        payload.consentHealth = consentHealth;
       }
+      if (role === "family") payload.consentHealthRecords = consentHealth;
       const data = await register(path, payload);
-      navigate(homeFor(data.role));
+      const next = data.role === "Caregiver" ? "/caregiver/kyc" : data.role === "AgencyAdmin" ? "/agency/verify" : data.role === "HospitalCoordinator" ? "/hospital/verify" : homeFor(data.role);
+      navigate(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed");
     }
@@ -109,18 +129,34 @@ export default function RegisterPage() {
           </>
         )}
         {needsPan && <input className={field} placeholder="PAN" value={pan} onChange={(e) => setPan(e.target.value)} required maxLength={10} />}
-        {needsAadhaar && (
-          <input
-            className={field}
-            placeholder={orgRole ? "Signer Aadhaar" : "Aadhaar"}
-            value={aadhaar}
-            onChange={(e) => setAadhaar(e.target.value)}
-            required
-            inputMode="numeric"
-            maxLength={12}
-          />
+        {clinical && (
+          <CouncilFields kind={kind} councilName={councilName} setCouncilName={setCouncilName} council={council} setCouncil={setCouncil} councilExpiry={councilExpiry} setCouncilExpiry={setCouncilExpiry} nuid={nuid} setNuid={setNuid} field={field} />
+        )}
+        {needsIdentity && (
+          <IdentityFields idKind={idKind} setIdKind={setIdKind} aadhaar={aadhaar} setAadhaar={setAadhaar} aadhaarConsent={aadhaarConsent} setAadhaarConsent={setAadhaarConsent} altId={altId} setAltId={setAltId} field={field} />
+        )}
+        {orgRole && (
+          <input className={field} placeholder="Signer Aadhaar (optional, last 4 stored)" value={aadhaar} onChange={(e) => setAadhaar(e.target.value)} maxLength={12} inputMode="numeric" />
+        )}
+        {orgRole && (
+          <label className="flex items-start gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={aadhaarConsent} onChange={(e) => setAadhaarConsent(e.target.checked)} />
+            I consent if providing signer Aadhaar
+          </label>
         )}
         {orgRole && <input className={field} placeholder="GSTIN" value={gstin} onChange={(e) => setGstin(e.target.value)} required maxLength={15} />}
+        {orgRole && (
+          <label className="flex items-start gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={claimsClinical} onChange={(e) => setClaimsClinical(e.target.checked)} />
+            This organisation provides clinical nursing
+          </label>
+        )}
+        {orgRole && claimsClinical && (
+          <>
+            <input className={field} placeholder="Clinical establishment or nursing-home licence number" value={licenceNo} onChange={(e) => setLicenceNo(e.target.value)} required />
+            <input className={field} placeholder="Issuing authority" value={licenceAuthority} onChange={(e) => setLicenceAuthority(e.target.value)} required />
+          </>
+        )}
         {role === "elder" && (
           <>
             <input className={field} placeholder="Age" value={age} onChange={(e) => setAge(e.target.value)} required inputMode="numeric" />
@@ -135,6 +171,20 @@ export default function RegisterPage() {
         )}
         <AddressFields value={address} onChange={setAddress} />
         <input type="password" className={field} placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
+        {(role === "family" || role === "elder") && (
+          <label className="flex items-start gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={consentHealth} onChange={(e) => setConsentHealth(e.target.checked)} required={role === "elder"} />
+            I consent to health records for care matching
+          </label>
+        )}
+        <label className="flex items-start gap-2 text-sm text-slate-700">
+          <input type="checkbox" checked={consentWhatsApp} onChange={(e) => setConsentWhatsApp(e.target.checked)} />
+          Opt in to WhatsApp reminders (off unless you tick)
+        </label>
+        <label className="flex items-start gap-2 text-sm text-slate-700">
+          <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} required />
+          I accept the <Link className="text-brand-700" to="/terms">Terms</Link>, <Link className="text-brand-700" to="/privacy">Privacy</Link> and <Link className="text-brand-700" to="/dpdp">DPDP notice</Link>
+        </label>
         <button className={`${btnPrimary} w-full`}>Register</button>
       </form>
       <Link className="mt-4 text-sm text-brand-700" to="/login">

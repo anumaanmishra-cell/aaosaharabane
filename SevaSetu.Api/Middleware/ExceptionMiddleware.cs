@@ -14,12 +14,14 @@ public class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddlewa
         }
         catch (Exception ex)
         {
-            var status = ex is AppException app ? app.StatusCode : (int)HttpStatusCode.InternalServerError;
+            var app = ex as AppException;
+            var status = app?.StatusCode ?? (int)HttpStatusCode.InternalServerError;
             if (status >= 500)
                 logger.LogError(ex, "Unhandled error");
+            var message = app is null ? "Something went wrong. Try again." : ex.Message;
             context.Response.StatusCode = status;
             context.Response.ContentType = "application/json";
-            await context.Response.WriteAsync(JsonSerializer.Serialize(new { error = ex.Message }));
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new { error = message }));
         }
     }
 }

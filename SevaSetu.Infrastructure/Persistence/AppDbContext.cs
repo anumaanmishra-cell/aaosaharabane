@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -5,7 +6,7 @@ using SevaSetu.Application.Common;
 
 namespace SevaSetu.Infrastructure.Persistence;
 
-public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
+public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext, IKycStore, IVisitStore, IBillingStore
 {
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
@@ -14,6 +15,8 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
     public DbSet<Branch> Branches => Set<Branch>();
     public DbSet<CaregiverProfile> Caregivers => Set<CaregiverProfile>();
     public DbSet<KycDocument> KycDocuments => Set<KycDocument>();
+    public DbSet<CaregiverEducation> CaregiverEducations => Set<CaregiverEducation>();
+    public DbSet<CaregiverExperience> CaregiverExperiences => Set<CaregiverExperience>();
     public DbSet<CarePhoto> CarePhotos => Set<CarePhoto>();
     public DbSet<HospitalOrg> Hospitals => Set<HospitalOrg>();
     public DbSet<HospitalCoordinator> HospitalCoordinators => Set<HospitalCoordinator>();
@@ -42,6 +45,10 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
     public DbSet<Country> Countries => Set<Country>();
     public DbSet<State> States => Set<State>();
     public DbSet<District> Districts => Set<District>();
+    public DbSet<OrgDocument> OrgDocuments => Set<OrgDocument>();
+    public DbSet<HospitalElderShare> HospitalElderShares => Set<HospitalElderShare>();
+    public DbSet<DataAccessLog> DataAccessLogs => Set<DataAccessLog>();
+    public new DbSet<IdentityUserRole<string>> UserRoles => Set<IdentityUserRole<string>>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -64,6 +71,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
             e.Property(x => x.SgstPercent).HasPrecision(5, 2);
             e.Property(x => x.IgstPercent).HasPrecision(5, 2);
             e.Property(x => x.InvoicePrefix).HasMaxLength(8);
+            OwnsAadhaar(e, "Aadhaar");
         });
         builder.Entity<Agency>(e =>
         {
@@ -73,7 +81,9 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
             e.Property(x => x.SgstPercent).HasPrecision(5, 2);
             e.Property(x => x.IgstPercent).HasPrecision(5, 2);
             e.Property(x => x.InvoicePrefix).HasMaxLength(8);
+            OwnsAadhaar(e, "SignerAadhaar");
         });
+        builder.Entity<HospitalOrg>(e => OwnsAadhaar(e, "SignerAadhaar"));
         builder.Entity<HospitalCoordinator>().HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId);
         builder.Entity<HospitalPacket>().HasOne(x => x.Episode).WithOne(e => e.HospitalPacket).HasForeignKey<HospitalPacket>(x => x.EpisodeId);
         builder.Entity<Visit>().HasOne(x => x.Shift).WithOne(s => s.Visit).HasForeignKey<Visit>(x => x.ShiftId)
@@ -127,6 +137,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
         {
             e.HasOne(x => x.Family).WithMany(f => f.Elders).HasForeignKey(x => x.FamilyId);
             e.HasIndex(x => x.UserId).IsUnique().HasFilter("[UserId] IS NOT NULL");
+            OwnsAadhaar(e, "Aadhaar");
         });
         builder.Entity<CarePhoto>(e =>
         {
@@ -163,6 +174,45 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
         ConfigureAddress(builder.Entity<CaregiverProfile>());
         ConfigureAddress(builder.Entity<HospitalOrg>());
         ConfigureAddress(builder.Entity<Elder>());
+        builder.Entity<HospitalElderShare>(e =>
+        {
+            e.HasIndex(x => new { x.HospitalOrgId, x.ElderId }).IsUnique();
+            e.HasOne(x => x.Hospital).WithMany().HasForeignKey(x => x.HospitalOrgId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Elder).WithMany(x => x.HospitalShares).HasForeignKey(x => x.ElderId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<CaregiverEducation>(e =>
+        {
+            e.Property(x => x.Qualification).HasMaxLength(200);
+            e.Property(x => x.Institute).HasMaxLength(200);
+            e.HasOne(x => x.Caregiver).WithMany(c => c.Education).HasForeignKey(x => x.CaregiverId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Document).WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<CaregiverExperience>(e =>
+        {
+            e.Property(x => x.Employer).HasMaxLength(200);
+            e.Property(x => x.RoleTitle).HasMaxLength(200);
+            e.HasOne(x => x.Caregiver).WithMany(c => c.Experience).HasForeignKey(x => x.CaregiverId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Document).WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<OrgDocument>(e =>
+        {
+            e.HasOne(x => x.Agency).WithMany(a => a.Documents).HasForeignKey(x => x.AgencyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Hospital).WithMany(h => h.Documents).HasForeignKey(x => x.HospitalOrgId).OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void OwnsAadhaar<T>(EntityTypeBuilder<T> e, string last4Column)
+        where T : class, IHasAadhaar
+    {
+        e.OwnsOne(x => x.Aadhaar, a =>
+        {
+            a.Property(p => p.Last4).HasColumnName(last4Column);
+            a.Property(p => p.ReferenceId).HasColumnName("AadhaarRef");
+            a.Property(p => p.VerifiedName).HasColumnName("AadhaarVerifiedName");
+            a.Property(p => p.VerifiedAt).HasColumnName("AadhaarVerifiedAt");
+            a.Property(p => p.Source).HasColumnName("AadhaarSource");
+        });
+        e.Navigation(x => x.Aadhaar).IsRequired();
     }
 
     private static void ConfigureAddress<T>(EntityTypeBuilder<T> e)

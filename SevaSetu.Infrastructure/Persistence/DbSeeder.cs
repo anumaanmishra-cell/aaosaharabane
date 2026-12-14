@@ -2,7 +2,9 @@ using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using SevaSetu.Application.Common;
 
 namespace SevaSetu.Infrastructure.Persistence;
@@ -26,13 +28,17 @@ public static class DbSeeder
         await SeedIndiaGeoAsync(db);
 
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var env = scope.ServiceProvider.GetRequiredService<IHostEnvironment>();
+        var config = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        if (!env.IsDevelopment() || !config.GetValue("Seed:DemoUsers", false))
+            return;
 
         async Task<ApplicationUser> EnsureUser(string email, string userName, string fullName, string phone, string password, string role)
         {
             var user = await users.FindByEmailAsync(email) ?? await users.FindByNameAsync(userName);
             if (user is null)
             {
-                user = new ApplicationUser { UserName = userName, Email = email, FullName = fullName, PhoneNumber = phone, EmailConfirmed = true };
+                user = new ApplicationUser { UserName = userName, Email = email, FullName = fullName, PhoneNumber = phone, EmailConfirmed = true, WhatsAppOptOut = true, AcceptedTermsAt = DateTime.UtcNow };
                 var result = await users.CreateAsync(user, password);
                 if (!result.Succeeded)
                     throw new InvalidOperationException(string.Join("; ", result.Errors.Select(e => e.Description)));
@@ -43,27 +49,36 @@ public static class DbSeeder
             return user;
         }
 
-        var admin = await EnsureUser("admin@sevasetu.local", "admin@sevasetu.local", "SevaSetu Admin", "9000000099", "Admin@12345", AppRoles.PlatformAdmin);
-        var familyUser = await EnsureUser("family@sevasetu.local", "9811100001", "Kavita Mehra", "9811100001", "Family@12345", AppRoles.Family);
-        var nurseUser = await EnsureUser("nurse@sevasetu.local", "9811100002", "Anita Nurse", "9811100002", "Caregiver@12345", AppRoles.Caregiver);
-        var att1User = await EnsureUser("attendant@sevasetu.local", "9811100003", "Ramesh Attendant", "9811100003", "Caregiver@12345", AppRoles.Caregiver);
-        var att2User = await EnsureUser("attendant2@sevasetu.local", "9811100004", "Sita Attendant", "9811100004", "Caregiver@12345", AppRoles.Caregiver);
-        var agencyUser = await EnsureUser("agency@sevasetu.local", "agency@sevasetu.local", "Seva Agency Admin", "9811100005", "Agency@12345", AppRoles.AgencyAdmin);
-        var hospitalUser = await EnsureUser("hospital@sevasetu.local", "hospital@sevasetu.local", "Dr. Coordinator", "9811100006", "Hospital@12345", AppRoles.HospitalCoordinator);
-        var elderUser = await EnsureUser("elder@sevasetu.local", "9811100007", "Om Prakash Mehra", "9811100007", "Elder@12345", AppRoles.Elder);
-        var hospNurseUser = await EnsureUser("hospnurse@sevasetu.local", "9811100008", "Meera Hospital Nurse", "9811100008", "Caregiver@12345", AppRoles.Caregiver);
+        var adminPassword = RequiredSeed(config, "Seed:AdminPassword");
+        var familyPassword = RequiredSeed(config, "Seed:FamilyPassword");
+        var caregiverPassword = RequiredSeed(config, "Seed:CaregiverPassword");
+        var agencyPassword = RequiredSeed(config, "Seed:AgencyPassword");
+        var hospitalPassword = RequiredSeed(config, "Seed:HospitalPassword");
+        var elderPassword = RequiredSeed(config, "Seed:ElderPassword");
+        var admin = await EnsureUser("admin@sevasetu.local", "admin@sevasetu.local", "SevaSetu Admin", "9000000099", adminPassword, AppRoles.PlatformAdmin);
+        var familyUser = await EnsureUser("family@sevasetu.local", "9811100001", "Kavita Mehra", "9811100001", familyPassword, AppRoles.Family);
+        var nurseUser = await EnsureUser("nurse@sevasetu.local", "9811100002", "Anita Nurse", "9811100002", caregiverPassword, AppRoles.Caregiver);
+        var att1User = await EnsureUser("attendant@sevasetu.local", "9811100003", "Ramesh Attendant", "9811100003", caregiverPassword, AppRoles.Caregiver);
+        var att2User = await EnsureUser("attendant2@sevasetu.local", "9811100004", "Sita Attendant", "9811100004", caregiverPassword, AppRoles.Caregiver);
+        var agencyUser = await EnsureUser("agency@sevasetu.local", "agency@sevasetu.local", "Seva Agency Admin", "9811100005", agencyPassword, AppRoles.AgencyAdmin);
+        var hospitalUser = await EnsureUser("hospital@sevasetu.local", "hospital@sevasetu.local", "Dr. Coordinator", "9811100006", hospitalPassword, AppRoles.HospitalCoordinator);
+        var elderUser = await EnsureUser("elder@sevasetu.local", "9811100007", "Om Prakash Mehra", "9811100007", elderPassword, AppRoles.Elder);
+        var hospNurseUser = await EnsureUser("hospnurse@sevasetu.local", "9811100008", "Meera Hospital Nurse", "9811100008", caregiverPassword, AppRoles.Caregiver);
 
         if (!await db.Families.AnyAsync(f => f.UserId == familyUser.Id))
             db.Families.Add(new FamilyProfile { UserId = familyUser.Id, Phone = "9811100001", City = "Delhi NCR" });
         if (!await db.Agencies.AnyAsync())
-            db.Agencies.Add(new Agency { Name = "Seva Home Agency", City = "Delhi NCR", HourlyRate = 250, LiveInDayRate = 1800 });
+            db.Agencies.Add(new Agency { Name = "Seva Home Agency", City = "Delhi NCR", HourlyRate = 250, LiveInDayRate = 1800, KycStatus = KycStatus.Passed, Gstin = "07AABCU9603R1ZM", Pan = "AABCU9603R" });
         if (!await db.Hospitals.AnyAsync())
-            db.Hospitals.Add(new HospitalOrg { Name = "NCR General Hospital", City = "Delhi NCR" });
+            db.Hospitals.Add(new HospitalOrg { Name = "NCR General Hospital", City = "Delhi NCR", KycStatus = KycStatus.Passed, Gstin = "07AABCU9603R1ZM", Pan = "AABCU9603R" });
         await db.SaveChangesAsync();
 
         var family = await db.Families.FirstAsync(f => f.UserId == familyUser.Id);
         var agency = await db.Agencies.FirstAsync();
         var hospital = await db.Hospitals.FirstAsync();
+        if (agency.KycStatus != KycStatus.Passed) agency.KycStatus = KycStatus.Passed;
+        if (hospital.KycStatus != KycStatus.Passed) hospital.KycStatus = KycStatus.Passed;
+        await db.SaveChangesAsync();
 
         if (!await db.Branches.AnyAsync())
             db.Branches.Add(new Branch { AgencyId = agency.Id, Name = "South Delhi", City = "Delhi NCR" });
@@ -75,14 +90,16 @@ public static class DbSeeder
             {
                 UserId = user.Id, Phone = user.PhoneNumber ?? "", City = "Delhi NCR", Kind = kind,
                 AgencyId = agencyId, HospitalOrgId = hospitalOrgId, KycStatus = kyc, HourlyRate = hourly, LiveInDayRate = hourly * 6, Years = 5,
-                Languages = "Hindi, English", LiveInOk = true
+                Languages = "Hindi, English", LiveInOk = true,
+                Aadhaar = AadhaarCheck.FromLast4("0001"), IdKind = IdentityKind.Aadhaar, AadhaarConsent = true,
+                CouncilNumber = CareKinds.IsClinical(kind) ? "DEL-NUR-1001" : null
             });
         }
 
         await EnsureCaregiver(nurseUser, CaregiverKind.Nurse, null, KycStatus.Passed, 400);
         await EnsureCaregiver(att1User, CaregiverKind.Attendant, agency.Id, KycStatus.Passed, 220);
         await EnsureCaregiver(att2User, CaregiverKind.Attendant, agency.Id, KycStatus.Passed, 220);
-        await EnsureCaregiver(agencyUser, CaregiverKind.Nurse, agency.Id, KycStatus.Passed, 0);
+        await EnsureCaregiver(agencyUser, CaregiverKind.Attendant, agency.Id, KycStatus.Pending, 0);
         await EnsureCaregiver(hospNurseUser, CaregiverKind.Nurse, null, KycStatus.Passed, 350, hospital.Id);
         if (!await db.HospitalCoordinators.AnyAsync(h => h.UserId == hospitalUser.Id))
             db.HospitalCoordinators.Add(new HospitalCoordinator { UserId = hospitalUser.Id, HospitalOrgId = hospital.Id, Phone = "9811100006" });
@@ -100,6 +117,15 @@ public static class DbSeeder
         }
 
         var elder = await db.Elders.FirstAsync();
+        if (!await db.HospitalElderShares.AnyAsync(s => s.ElderId == elder.Id && s.HospitalOrgId == hospital.Id))
+            db.HospitalElderShares.Add(new HospitalElderShare { ElderId = elder.Id, HospitalOrgId = hospital.Id });
+        foreach (var row in await db.Caregivers.Where(c => c.Aadhaar.Last4 != null && c.Aadhaar.Last4.Length == 12).ToListAsync())
+            row.Aadhaar.Last4 = row.Aadhaar.Last4![^4..];
+        foreach (var row in await db.Elders.Where(e => e.Aadhaar.Last4 != null && e.Aadhaar.Last4.Length == 12).ToListAsync())
+            row.Aadhaar.Last4 = row.Aadhaar.Last4![^4..];
+        foreach (var row in await db.Caregivers.Where(c => (c.Kind == CaregiverKind.Nurse || c.Kind == CaregiverKind.Physio) && c.CouncilNumber == null).ToListAsync())
+            row.CouncilNumber = "DEL-NUR-1001";
+        await db.SaveChangesAsync();
         if (string.IsNullOrEmpty(elder.UserId))
         {
             elder.UserId = elderUser.Id;
@@ -208,6 +234,9 @@ public static class DbSeeder
         if (db.ChangeTracker.HasChanges())
             await db.SaveChangesAsync();
     }
+
+    private static string RequiredSeed(IConfiguration config, string key) =>
+        config[key] ?? throw new InvalidOperationException($"{key} is required when Seed:DemoUsers is true.");
 
     private static string StateCode(string name) =>
         Codes.TryGetValue(name.Trim(), out var code) ? code : name.Replace(" ", "")[..Math.Min(3, name.Replace(" ", "").Length)].ToUpperInvariant();

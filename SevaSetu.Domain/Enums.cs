@@ -12,6 +12,15 @@ public static class AppRoles
 
 public enum KycStatus { Pending = 0, Passed = 1, Failed = 2 }
 public enum CaregiverKind { Nurse = 0, Attendant = 1, Ayah = 2, Physio = 3 }
+public enum IdentityKind { Aadhaar = 0, Passport = 1, Voter = 2, Dl = 3 }
+public enum AadhaarSource { None = 0, OfflineXml = 1, DigiLocker = 2, PaidEkyc = 3 }
+
+public static class CareKinds
+{
+    public static bool IsClinical(CaregiverKind kind) => kind is CaregiverKind.Nurse or CaregiverKind.Physio;
+    public static bool IsNursing(CaregiverKind kind) => kind == CaregiverKind.Nurse;
+    public static bool IsSupport(CaregiverKind kind) => kind is CaregiverKind.Attendant or CaregiverKind.Ayah;
+}
 public enum CareMode { Hourly = 0, TwelveHour = 1, LiveIn = 2 }
 public enum RequestStatus { Open = 0, Accepted = 1, Declined = 2, Cancelled = 3, Booked = 4 }
 public enum VisitStatus { Scheduled = 0, CheckedIn = 1, CheckedOut = 2, NoShow = 3, Cancelled = 4 }

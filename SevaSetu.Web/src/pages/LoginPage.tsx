@@ -34,6 +34,9 @@ export default function LoginPage() {
       <p className="mt-4 text-sm">
         New here? <Link className="text-brand-700" to="/register">Register</Link>
       </p>
+      <p className="mt-3 text-xs text-slate-500">
+        <Link className="text-brand-700" to="/privacy">Privacy</Link> · <Link className="text-brand-700" to="/terms">Terms</Link> · <Link className="text-brand-700" to="/dpdp">DPDP</Link> · <Link className="text-brand-700" to="/grievance">Grievance</Link>
+      </p>
     </div>
   );
 }

@@ -34,6 +34,8 @@ export function RoleLayout({ title, links }: { title: string; links: { to: strin
           <a href="/manual/index.html" className="rounded-lg px-3 py-2 text-sm text-slate-600">
             {t("help")}
           </a>
+          <a href="/privacy" className="rounded-lg px-3 py-2 text-sm text-slate-600">Privacy</a>
+          <a href="/grievance" className="rounded-lg px-3 py-2 text-sm text-slate-600">Grievance</a>
         </nav>
         {(role === "Family" || role === "Elder") && (
           <button

@@ -8,9 +8,14 @@ namespace SevaSetu.Infrastructure.Storage;
 
 public class PhotoStore(IConfiguration config, IWebHostEnvironment env) : IPhotoStore
 {
-    public async Task<string> SaveAsync(Stream content, string contentType, CancellationToken ct)
+    public async Task<(string Key, string ContentType)> SaveAsync(Stream content, CancellationToken ct)
     {
+        using var buffer = new MemoryStream();
+        await content.CopyToAsync(buffer, ct);
+        var bytes = buffer.ToArray();
+        var contentType = Detect(bytes) ?? throw new AppException("Upload a JPEG, PNG, or WebP image.");
         var key = $"{Guid.NewGuid():N}{Extension(contentType)}";
+        buffer.Position = 0;
         var conn = config["Blob:ConnectionString"];
         var containerName = config["Blob:Container"] ?? "sevasetu-photos";
         if (!string.IsNullOrWhiteSpace(conn))
@@ -18,14 +23,14 @@ public class PhotoStore(IConfiguration config, IWebHostEnvironment env) : IPhoto
             var container = new BlobContainerClient(conn, containerName);
             await container.CreateIfNotExistsAsync(PublicAccessType.None, cancellationToken: ct);
             var blob = container.GetBlobClient(key);
-            await blob.UploadAsync(content, new BlobHttpHeaders { ContentType = contentType }, cancellationToken: ct);
-            return key;
+            await blob.UploadAsync(buffer, new BlobHttpHeaders { ContentType = contentType }, cancellationToken: ct);
+            return (key, contentType);
         }
         var dir = Path.Combine(env.ContentRootPath, "App_Data", "photos");
         Directory.CreateDirectory(dir);
         await using var file = File.Create(Path.Combine(dir, key));
-        await content.CopyToAsync(file, ct);
-        return key;
+        await buffer.CopyToAsync(file, ct);
+        return (key, contentType);
     }
 
     public async Task<(Stream Content, string ContentType)?> OpenAsync(string key, CancellationToken ct)
@@ -38,16 +43,25 @@ public class PhotoStore(IConfiguration config, IWebHostEnvironment env) : IPhoto
         {
             var blob = new BlobContainerClient(conn, containerName).GetBlobClient(key);
             if (!await blob.ExistsAsync(ct)) return null;
-            var props = await blob.GetPropertiesAsync(cancellationToken: ct);
-            var ms = new MemoryStream();
-            await blob.DownloadToAsync(ms, ct);
-            ms.Position = 0;
-            return (ms, props.Value.ContentType ?? "application/octet-stream");
+            var download = await blob.DownloadStreamingAsync(cancellationToken: ct);
+            return (download.Value.Content, download.Value.Details.ContentType ?? GuessType(key));
         }
         var path = Path.Combine(env.ContentRootPath, "App_Data", "photos", key);
         if (!File.Exists(path)) return null;
-        Stream stream = File.OpenRead(path);
-        return (stream, GuessType(key));
+        return (File.OpenRead(path), GuessType(key));
+    }
+
+    static string? Detect(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
+            return "image/jpeg";
+        if (bytes.Length >= 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47)
+            return "image/png";
+        if (bytes.Length >= 12
+            && bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46
+            && bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50)
+            return "image/webp";
+        return null;
     }
 
     private static string Extension(string contentType) => contentType switch

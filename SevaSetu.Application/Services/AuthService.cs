@@ -30,8 +30,9 @@ public class AuthService
     public async Task<AuthResponse> RegisterFamilyAsync(RegisterFamilyRequest req, CancellationToken ct)
     {
         await _lookup.EnsureRegisterRoleAsync("family", ct);
+        LookupService.RequireTerms(req.AcceptedTerms);
         var addr = await _lookup.ResolveAddressAsync(req.Address, ct);
-        var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.Family, ct);
+        var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.Family, ct, req.AcceptedTerms, req.ConsentWhatsApp, req.ConsentHealthRecords);
         var family = new FamilyProfile { UserId = user.Id, Phone = phone };
         Apply(family, addr);
         _db.Families.Add(family);
@@ -42,10 +43,12 @@ public class AuthService
     public async Task<AuthResponse> RegisterCaregiverAsync(RegisterCaregiverRequest req, CancellationToken ct)
     {
         await _lookup.EnsureRegisterRoleAsync("caregiver", ct);
+        LookupService.RequireTerms(req.AcceptedTerms);
+        LookupService.RequireClinicalCouncil(req.Kind, req.CouncilName, req.CouncilNumber, req.CouncilExpiry);
         var addr = await _lookup.ResolveAddressAsync(req.Address, ct);
         var pan = LookupService.RequirePan(req.Pan);
-        var aadhaar = LookupService.RequireAadhaar(req.Aadhaar);
-        var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.Caregiver, ct);
+        var id = LookupService.RequireIdentity(req.Aadhaar, req.AadhaarConsent, req.IdKind, req.AltIdNumber);
+        var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.Caregiver, ct, req.AcceptedTerms, req.ConsentWhatsApp, true);
         var profile = new CaregiverProfile
         {
             UserId = user.Id,
@@ -58,7 +61,14 @@ public class AuthService
             LiveInOk = req.LiveInOk,
             KycStatus = KycStatus.Pending,
             Pan = pan,
-            Aadhaar = aadhaar,
+            Aadhaar = AadhaarCheck.FromLast4(id.AadhaarLast4),
+            AadhaarConsent = req.AadhaarConsent && id.AadhaarLast4 != null,
+            IdKind = id.Kind,
+            AltIdNumber = id.AltId,
+            CouncilName = string.IsNullOrWhiteSpace(req.CouncilName) ? null : req.CouncilName.Trim(),
+            CouncilNumber = string.IsNullOrWhiteSpace(req.CouncilNumber) ? null : req.CouncilNumber.Trim(),
+            CouncilExpiry = req.CouncilExpiry,
+            Nuid = LookupService.OptionalNuid(req.Kind, req.Nuid),
             Address = LookupService.FormatLine(addr)
         };
         Apply(profile, addr);
@@ -70,11 +80,13 @@ public class AuthService
     public async Task<AuthResponse> RegisterAgencyAsync(RegisterAgencyRequest req, CancellationToken ct)
     {
         await _lookup.EnsureRegisterRoleAsync("agency", ct);
+        LookupService.RequireTerms(req.AcceptedTerms);
         var addr = await _lookup.ResolveAddressAsync(req.Address, ct);
         var pan = LookupService.RequirePan(req.Pan);
         var gstin = LookupService.RequireGstin(req.Gstin);
-        var signer = LookupService.RequireAadhaar(req.SignerAadhaar);
-        var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.AgencyAdmin, ct);
+        var signer = LookupService.OptionalAadhaar(req.SignerAadhaar, req.AadhaarConsent);
+        var licence = LookupService.RequireClinicalLicence(req.ClaimsClinicalNursing, req.ClinicalLicenceNo, req.ClinicalLicenceAuthority);
+        var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.AgencyAdmin, ct, req.AcceptedTerms, req.ConsentWhatsApp, false);
         var line = LookupService.FormatLine(addr);
         var agency = new Agency
         {
@@ -82,7 +94,12 @@ public class AuthService
             LegalName = string.IsNullOrWhiteSpace(req.LegalName) ? req.AgencyName.Trim() : req.LegalName.Trim(),
             Pan = pan,
             Gstin = gstin,
-            SignerAadhaar = signer,
+            Aadhaar = AadhaarCheck.FromLast4(signer),
+            Cin = string.IsNullOrWhiteSpace(req.Cin) ? null : req.Cin.Trim().ToUpperInvariant(),
+            ClaimsClinicalNursing = req.ClaimsClinicalNursing,
+            ClinicalLicenceNo = licence.Number,
+            ClinicalLicenceAuthority = licence.Authority,
+            KycStatus = KycStatus.Pending,
             Address = line
         };
         Apply(agency, addr);
@@ -92,9 +109,9 @@ public class AuthService
         {
             UserId = user.Id,
             Phone = phone,
-            Kind = CaregiverKind.Nurse,
+            Kind = CaregiverKind.Attendant,
             AgencyId = agency.Id,
-            KycStatus = KycStatus.Passed,
+            KycStatus = KycStatus.Pending,
             HourlyRate = 0,
             Address = line
         };
@@ -107,18 +124,25 @@ public class AuthService
     public async Task<AuthResponse> RegisterHospitalAsync(RegisterHospitalRequest req, CancellationToken ct)
     {
         await _lookup.EnsureRegisterRoleAsync("hospital", ct);
+        LookupService.RequireTerms(req.AcceptedTerms);
         var addr = await _lookup.ResolveAddressAsync(req.Address, ct);
         var pan = LookupService.RequirePan(req.Pan);
         var gstin = LookupService.RequireGstin(req.Gstin);
-        var signer = LookupService.RequireAadhaar(req.SignerAadhaar);
-        var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.HospitalCoordinator, ct);
+        var signer = LookupService.OptionalAadhaar(req.SignerAadhaar, req.AadhaarConsent);
+        var licence = LookupService.RequireClinicalLicence(req.ClaimsClinicalNursing, req.ClinicalLicenceNo, req.ClinicalLicenceAuthority);
+        var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.HospitalCoordinator, ct, req.AcceptedTerms, req.ConsentWhatsApp, false);
         var hospital = new HospitalOrg
         {
             Name = req.HospitalName.Trim(),
             LegalName = string.IsNullOrWhiteSpace(req.LegalName) ? req.HospitalName.Trim() : req.LegalName.Trim(),
             Pan = pan,
             Gstin = gstin,
-            SignerAadhaar = signer
+            Aadhaar = AadhaarCheck.FromLast4(signer),
+            Cin = string.IsNullOrWhiteSpace(req.Cin) ? null : req.Cin.Trim().ToUpperInvariant(),
+            ClaimsClinicalNursing = req.ClaimsClinicalNursing,
+            ClinicalLicenceNo = licence.Number,
+            ClinicalLicenceAuthority = licence.Authority,
+            KycStatus = KycStatus.Pending
         };
         Apply(hospital, addr);
         _db.Hospitals.Add(hospital);
@@ -131,9 +155,12 @@ public class AuthService
     public async Task<AuthResponse> RegisterElderAsync(RegisterElderRequest req, CancellationToken ct)
     {
         await _lookup.EnsureRegisterRoleAsync("elder", ct);
+        LookupService.RequireTerms(req.AcceptedTerms);
+        LookupService.RequireAdult(req.Age);
+        if (!req.ConsentHealth) throw new AppException("Health-data consent is required.");
         var addr = await _lookup.ResolveAddressAsync(req.Address, ct);
-        var aadhaar = LookupService.RequireAadhaar(req.Aadhaar);
-        var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.Elder, ct);
+        var id = LookupService.RequireIdentity(req.Aadhaar, req.AadhaarConsent, req.IdKind, req.AltIdNumber);
+        var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.Elder, ct, req.AcceptedTerms, req.ConsentWhatsApp, req.ConsentHealth);
         var family = new FamilyProfile { UserId = user.Id, Phone = phone };
         Apply(family, addr);
         _db.Families.Add(family);
@@ -143,14 +170,15 @@ public class AuthService
             FamilyId = family.Id,
             UserId = user.Id,
             FullName = req.FullName.Trim(),
-            Age = req.Age < 0 ? 0 : req.Age,
+            Age = req.Age,
             Gender = string.IsNullOrWhiteSpace(req.Gender) ? null : req.Gender.Trim(),
             Address = LookupService.FormatLine(addr),
-            Aadhaar = aadhaar,
+            Aadhaar = AadhaarCheck.FromLast4(id.AadhaarLast4),
             Conditions = req.Conditions,
             Allergies = req.Allergies,
             EmergencyContact = phone,
-            ConsentHealth = true
+            ConsentHealth = req.ConsentHealth,
+            ConsentPhotos = req.ConsentPhotos
         };
         Apply(elder, addr);
         _db.Elders.Add(elder);
@@ -224,7 +252,7 @@ public class AuthService
     public static string NormalizePhone(string phone) => Regex.Replace(phone ?? "", @"[^\d+]", "");
     public static string PhoneEmail(string phone) => $"{NormalizePhone(phone)}@sevasetu.local";
 
-    private async Task<(ApplicationUser user, string phone)> CreateUserAsync(string fullName, string phoneRaw, string password, string role, CancellationToken ct)
+    private async Task<(ApplicationUser user, string phone)> CreateUserAsync(string fullName, string phoneRaw, string password, string role, CancellationToken ct, bool acceptedTerms, bool consentWhatsApp, bool consentHealth)
     {
         var phone = NormalizePhone(phoneRaw);
         if (phone.Length < 8) throw new AppException("Valid mobile number is required.");
@@ -237,7 +265,10 @@ public class AuthService
             Email = email,
             FullName = fullName.Trim(),
             PhoneNumber = phone,
-            EmailConfirmed = true
+            EmailConfirmed = true,
+            AcceptedTermsAt = acceptedTerms ? DateTime.UtcNow : null,
+            WhatsAppOptOut = !consentWhatsApp,
+            ConsentHealthRecords = consentHealth
         };
         var result = await _users.CreateAsync(user, password);
         if (!result.Succeeded)
@@ -258,7 +289,8 @@ public class AuthService
             new Claim(ClaimTypes.NameIdentifier, user.Id),
             new Claim(ClaimTypes.Email, user.Email ?? ""),
             new Claim(ClaimTypes.Name, user.FullName),
-            new Claim(ClaimTypes.Role, role)
+            new Claim(ClaimTypes.Role, role),
+            new Claim("role", role)
         };
         var minutes = int.Parse(_config["Jwt:AccessMinutes"] ?? "60");
         var token = new JwtSecurityToken(

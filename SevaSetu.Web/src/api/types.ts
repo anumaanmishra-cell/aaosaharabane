@@ -22,6 +22,9 @@ export interface ElderDto {
   emergencyContact?: string | null;
   consentHealth: boolean;
   consentPhotos: boolean;
+  aadhaar?: string | null;
+  aadhaarVerifiedAt?: string | null;
+  aadhaarVerifiedName?: string | null;
 }
 
 export interface SosEventDto {
@@ -48,6 +51,9 @@ export interface DirectoryCaregiverDto {
   liveInDayRate: number;
   liveInOk: boolean;
   rating?: number | null;
+  identityReviewed?: boolean;
+  councilListed?: boolean;
+  policeLetter?: boolean;
 }
 
 export interface DirectoryAgencyDto {
@@ -56,6 +62,8 @@ export interface DirectoryAgencyDto {
   city: string;
   hourlyRate: number;
   liveInDayRate: number;
+  kycStatus?: number;
+  gstOnFile?: boolean;
 }
 
 export interface CareRequestDto {
@@ -157,6 +165,26 @@ export interface KycDocDto {
   kind: string;
   label: string;
   contentType?: string | null;
+  detailsMatch?: boolean;
+}
+
+export interface EducationDto {
+  id: number;
+  qualification: string;
+  institute: string;
+  yearCompleted: number;
+  documentId?: number | null;
+  detailsMatch: boolean;
+}
+
+export interface ExperienceDto {
+  id: number;
+  employer: string;
+  roleTitle: string;
+  startedOn: string;
+  endedOn?: string | null;
+  documentId?: number | null;
+  detailsMatch: boolean;
 }
 
 export interface MyKycDto {
@@ -165,6 +193,37 @@ export interface MyKycDto {
   reason?: string | null;
   agencyHandles: boolean;
   documents: KycDocDto[];
+  kind: number;
+  aadhaar?: string | null;
+  aadhaarVerifiedAt?: string | null;
+  aadhaarSource: number;
+  aadhaarVerifiedName?: string | null;
+  councilName?: string | null;
+  councilNumber?: string | null;
+  councilExpiry?: string | null;
+  nuid?: string | null;
+  education?: EducationDto[];
+  experience?: ExperienceDto[];
+}
+
+export interface OrgKycPackDto {
+  kind: string;
+  id: number;
+  name: string;
+  legalName?: string | null;
+  pan?: string | null;
+  gstin?: string | null;
+  cin?: string | null;
+  claimsClinicalNursing: boolean;
+  status: number;
+  reason?: string | null;
+  documents: KycDocDto[];
+  clinicalLicenceNo?: string | null;
+  clinicalLicenceAuthority?: string | null;
+  signerAadhaar?: string | null;
+  aadhaarVerifiedAt?: string | null;
+  aadhaarSource?: number;
+  aadhaarVerifiedName?: string | null;
 }
 
 export interface AdminKycQueueDto {
@@ -190,6 +249,17 @@ export interface AdminKycPackDto {
   liveInOk: boolean;
   pan?: string | null;
   aadhaar?: string | null;
+  idKind?: number;
+  altIdNumber?: string | null;
+  councilNumber?: string | null;
+  councilExpiry?: string | null;
+  councilName?: string | null;
+  nuid?: string | null;
+  aadhaarVerifiedAt?: string | null;
+  aadhaarSource?: number;
+  aadhaarVerifiedName?: string | null;
+  aadhaarRef?: string | null;
+  backgroundCheckFlag?: boolean;
   pincode?: string | null;
   houseNumber?: string | null;
   line1?: string | null;
@@ -201,6 +271,8 @@ export interface AdminKycPackDto {
   status: number;
   reason?: string | null;
   documents: KycDocDto[];
+  education?: EducationDto[];
+  experience?: ExperienceDto[];
 }
 
 export interface AuditDto {

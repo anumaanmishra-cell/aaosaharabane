@@ -22,6 +22,9 @@ public static class DependencyInjection
             o.ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning));
         });
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddScoped<IKycStore>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddScoped<IVisitStore>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddScoped<IBillingStore>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddIdentityCore<ApplicationUser>(o =>
             {
                 o.Password.RequireNonAlphanumeric = false;

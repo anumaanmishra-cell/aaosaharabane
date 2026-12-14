@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { Err } from "../components/ui";
-import type { AdminKycPackDto, AdminKycQueueDto, KycDocDto } from "../api/types";
+import type { AdminKycPackDto, AdminKycQueueDto, EducationDto, ExperienceDto, KycDocDto } from "../api/types";
 import { caregiverKind, kycStatus } from "../api/types";
+import { aadhaarSourceLabel } from "../components/OfflineAadhaarForm";
 
 function badgeClass(status: number) {
   if (status === 1) return "bg-emerald-50 text-emerald-800 ring-emerald-200";
@@ -231,7 +232,16 @@ export function AdminKycPack() {
               <Row label="Gender" value={pack.gender} />
               <Row label="Rates" value={`₹${pack.hourlyRate}/hr · live-in ₹${pack.liveInDayRate}/day${pack.liveInOk ? "" : " · no live-in"}`} />
               <Row label="PAN" value={pack.pan} />
-              <Row label="Aadhaar" value={pack.aadhaar} />
+              <Row label="Aadhaar (last 4)" value={pack.aadhaar} />
+              <Row label="Aadhaar check" value={aadhaarSourceLabel(pack.aadhaarSource)} />
+              <Row label="Verified name" value={pack.aadhaarVerifiedName} />
+              <Row label="Verified on" value={pack.aadhaarVerifiedAt?.slice(0, 10)} />
+              <Row label="Other ID" value={pack.altIdNumber} />
+              <Row label="Council" value={pack.councilName} />
+              <Row label={pack.kind === 3 ? "Physiotherapy council no." : "RN/RM"} value={pack.councilNumber} />
+              <Row label="Council expiry" value={pack.councilExpiry?.slice(0, 10)} />
+              {pack.kind === 0 && <Row label="NUID" value={pack.nuid} />}
+              <Row label="Police letter flag" value={pack.backgroundCheckFlag ? "yes" : "no"} />
               <Row label="Mobile" value={pack.phone} />
               <Row label="Address" value={address} />
             </dl>
@@ -253,9 +263,23 @@ export function AdminKycPack() {
         </section>
       </div>
 
+      <BackgroundReview title="Education and training" rows={(pack.education ?? []).map((r: EducationDto) => ({
+        id: r.id,
+        text: `${r.qualification} · ${r.institute} · ${r.yearCompleted}`,
+        documentId: r.documentId,
+        detailsMatch: r.detailsMatch
+      }))} documents={pack.documents} onOpen={setOpenDoc} />
+      <BackgroundReview title="Work experience" rows={(pack.experience ?? []).map((r: ExperienceDto) => ({
+        id: r.id,
+        text: `${r.roleTitle} at ${r.employer} · ${r.startedOn.slice(0, 10)}${r.endedOn ? ` to ${r.endedOn.slice(0, 10)}` : " to now"}`,
+        documentId: r.documentId,
+        detailsMatch: r.detailsMatch
+      }))} documents={pack.documents} onOpen={setOpenDoc} />
+
       <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h3 className="mb-2 font-semibold text-slate-900">Decision</h3>
-        <p className="mb-3 text-sm text-slate-500">Verify the photos against PAN, Aadhaar, and address on the profile, then pass or fail.</p>
+        <p className="mb-3 text-sm text-slate-500">Match each confirmed document to the details above, then pass or fail.</p>
+        <PassChecklist pack={pack} />
         <input
           className="mb-3 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
           placeholder="Fail reason (required when failing)"
@@ -282,5 +306,85 @@ export function AdminKycPack() {
         </div>
       </section>
     </div>
+  );
+}
+
+function PassChecklist({ pack }: { pack: AdminKycPackDto }) {
+  const blocks = passBlockers(pack);
+  if (blocks.length === 0) return <p className="mb-3 text-sm text-emerald-700">Nothing is blocking Pass.</p>;
+  return (
+    <div className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
+      <p className="font-medium">Pass is blocked until:</p>
+      <ul className="mt-1 list-disc pl-5">
+        {blocks.map((b) => (
+          <li key={b}>{b}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function passBlockers(pack: AdminKycPackDto) {
+  const blocks: string[] = [];
+  const clinical = pack.kind === 0 || pack.kind === 3;
+  if (clinical) {
+    if (!pack.councilName?.trim()) blocks.push(pack.kind === 3 ? "State physiotherapy council name" : "State nursing council name");
+    if (!pack.councilNumber?.trim()) blocks.push(pack.kind === 3 ? "Physiotherapy council number" : "RN/RM number");
+    const expiry = pack.councilExpiry?.slice(0, 10);
+    const today = new Date().toISOString().slice(0, 10);
+    if (!expiry || expiry < today) blocks.push("A council expiry that is today or later");
+    if (!pack.documents.some((d) => d.kind === "Certificate")) blocks.push("Council certificate photo");
+    if (!(pack.education ?? []).some((e) => e.detailsMatch && e.documentId))
+      blocks.push(pack.kind === 3 ? "A confirmed physiotherapy qualification and certificate" : "A confirmed nursing qualification and certificate");
+  }
+  if ((pack.kind === 1 || pack.kind === 2) && !(pack.education ?? []).some((e) => e.detailsMatch && e.documentId) && !(pack.experience ?? []).some((e) => e.detailsMatch && e.documentId))
+    blocks.push("A confirmed training certificate or work record");
+  if ((pack.idKind ?? 0) === 0) {
+    if (!pack.aadhaarVerifiedAt || !pack.aadhaarSource) blocks.push("UIDAI offline eKYC. Only the last 4 digits are stored.");
+  } else if (!pack.altIdNumber?.trim()) {
+    blocks.push("Passport, voter ID, or driving licence number");
+  }
+  return blocks;
+}
+
+function BackgroundReview({
+  title,
+  rows,
+  documents,
+  onOpen
+}: {
+  title: string;
+  rows: { id: number; text: string; documentId?: number | null; detailsMatch: boolean }[];
+  documents: KycDocDto[];
+  onOpen: (doc: KycDocDto) => void;
+}) {
+  return (
+    <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <h3 className="mb-3 font-semibold text-slate-900">{title}</h3>
+      {rows.length === 0 ? (
+        <p className="text-sm text-slate-500">None added yet.</p>
+      ) : (
+        <ul className="space-y-3">
+          {rows.map((r) => {
+            const doc = documents.find((d) => d.id === r.documentId);
+            return (
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 last:border-0">
+                <div>
+                  <p className="text-sm text-slate-800">{r.text}</p>
+                  <p className={`text-xs ${r.detailsMatch ? "text-emerald-700" : "text-amber-800"}`}>
+                    {r.detailsMatch ? "Caregiver confirmed the document matches these details" : "Not confirmed against the document"}
+                  </p>
+                </div>
+                {doc && (
+                  <button type="button" className="text-sm text-brand-700" onClick={() => onOpen(doc)}>
+                    View document
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
