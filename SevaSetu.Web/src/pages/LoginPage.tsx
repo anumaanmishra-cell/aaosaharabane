@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { homeFor, useAuth } from "../auth/AuthContext";
+import { Logo } from "../components/Logo";
 import { btnPrimary, fieldClass } from "../components/ui";
 
 export default function LoginPage() {
@@ -23,6 +24,7 @@ export default function LoginPage() {
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center p-6">
+      <Logo className="mb-3 h-16 w-16 rounded-2xl" />
       <h1 className="text-2xl font-semibold text-slate-900">AaoSaharaBane</h1>
       <p className="mb-6 text-sm text-slate-500">Home nursing and elder care</p>
       <form onSubmit={onSubmit} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

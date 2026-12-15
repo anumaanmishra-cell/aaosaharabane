@@ -3,6 +3,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useT } from "../i18n";
 import { enableVisitAlerts } from "../api/push";
 import { useState } from "react";
+import { Logo } from "../components/Logo";
 
 export function RoleLayout({ title, links }: { title: string; links: { to: string; label: string }[] }) {
   const { fullName, logout, role } = useAuth();
@@ -23,7 +24,10 @@ export function RoleLayout({ title, links }: { title: string; links: { to: strin
         </div>
       </header>
       <aside className="fixed inset-y-0 left-0 hidden w-56 flex-col border-r bg-white p-4 md:flex">
-        <h1 className="text-lg font-bold text-brand-700">AaoSaharaBane</h1>
+        <div className="mb-1 flex items-center gap-2">
+          <Logo className="h-10 w-10 rounded-xl" />
+          <h1 className="text-lg font-bold text-brand-700">AaoSaharaBane</h1>
+        </div>
         <p className="mb-6 text-xs text-slate-500">{fullName}</p>
         <nav className="flex flex-1 flex-col gap-1">
           {links.map((l) => (

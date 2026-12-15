@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom";
+import { Logo } from "../components/Logo";
 
 function Shell({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="mx-auto max-w-2xl px-4 py-10">
-      <Link className="text-sm text-brand-700" to="/login">
+      <Link className="inline-flex items-center gap-2 text-sm text-brand-700" to="/login">
+        <Logo className="h-8 w-8 rounded-lg" />
         AaoSaharaBane
       </Link>
       <h1 className="mt-4 text-2xl font-semibold text-slate-900">{title}</h1>

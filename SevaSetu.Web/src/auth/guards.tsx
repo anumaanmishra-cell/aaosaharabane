@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Navigate, Outlet } from "react-router-dom";
 import { homeFor, isValidRole, useAuth } from "./AuthContext";
 import type { Role } from "../api/types";
@@ -13,7 +14,11 @@ export function RequireRole({ role }: { role: Role | Role[] }) {
 
 export function GuestOnly() {
   const { ready, role } = useAuth();
+  const next = ready && isValidRole(role) ? sessionStorage.getItem("ss_next") : null;
+  useEffect(() => {
+    if (next) sessionStorage.removeItem("ss_next");
+  }, [next]);
   if (!ready) return null;
-  if (isValidRole(role)) return <Navigate to={homeFor(role)} replace />;
+  if (isValidRole(role)) return <Navigate to={next || homeFor(role)} replace />;
   return <Outlet />;
 }

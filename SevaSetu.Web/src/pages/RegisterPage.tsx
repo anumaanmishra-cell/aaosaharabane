@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { homeFor, useAuth } from "../auth/AuthContext";
 import AddressFields, { emptyAddress, type AddressValue } from "../components/AddressFields";
 import { CouncilFields, IdentityFields } from "../components/IdentityFields";
+import { Logo } from "../components/Logo";
 import { btnPrimary, fieldClass } from "../components/ui";
 
 interface RoleOption {
@@ -90,10 +91,12 @@ export default function RegisterPage() {
         payload.consentHealth = consentHealth;
       }
       if (role === "family") payload.consentHealthRecords = consentHealth;
-      const data = await register(path, payload);
-      const next = data.role === "Caregiver" ? "/caregiver/kyc" : data.role === "AgencyAdmin" ? "/agency/verify" : data.role === "HospitalCoordinator" ? "/hospital/verify" : homeFor(data.role);
+      const next = role === "caregiver" ? "/caregiver/kyc" : role === "agency" ? "/agency/verify" : role === "hospital" ? "/hospital/verify" : homeFor(role === "elder" ? "Elder" : role === "family" ? "Family" : null);
+      sessionStorage.setItem("ss_next", next);
+      await register(path, payload);
       navigate(next);
     } catch (err) {
+      sessionStorage.removeItem("ss_next");
       setError(err instanceof Error ? err.message : "Failed");
     }
   }
@@ -102,6 +105,7 @@ export default function RegisterPage() {
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center p-6">
+      <Logo className="mb-3 h-16 w-16 rounded-2xl" />
       <h1 className="text-2xl font-semibold text-slate-900">Join AaoSaharaBane</h1>
       <p className="mt-1 text-sm text-slate-500">Register as family, elder, caregiver, agency, or hospital.</p>
       <form onSubmit={onSubmit} className="mt-4 space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

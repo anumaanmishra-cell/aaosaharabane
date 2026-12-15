@@ -48,6 +48,7 @@ public class AuthService
         var addr = await _lookup.ResolveAddressAsync(req.Address, ct);
         var pan = LookupService.RequirePan(req.Pan);
         var id = LookupService.RequireIdentity(req.Aadhaar, req.AadhaarConsent, req.IdKind, req.AltIdNumber);
+        var nuid = LookupService.OptionalNuid(req.Kind, req.Nuid);
         var (user, phone) = await CreateUserAsync(req.FullName, req.Phone, req.Password, AppRoles.Caregiver, ct, req.AcceptedTerms, req.ConsentWhatsApp, true);
         var profile = new CaregiverProfile
         {
@@ -68,7 +69,7 @@ public class AuthService
             CouncilName = string.IsNullOrWhiteSpace(req.CouncilName) ? null : req.CouncilName.Trim(),
             CouncilNumber = string.IsNullOrWhiteSpace(req.CouncilNumber) ? null : req.CouncilNumber.Trim(),
             CouncilExpiry = req.CouncilExpiry,
-            Nuid = LookupService.OptionalNuid(req.Kind, req.Nuid),
+            Nuid = nuid,
             Address = LookupService.FormatLine(addr)
         };
         Apply(profile, addr);
