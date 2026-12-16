@@ -5,6 +5,7 @@ import { Err } from "../components/ui";
 import type { AdminKycPackDto, AdminKycQueueDto, EducationDto, ExperienceDto, KycDocDto } from "../api/types";
 import { caregiverKind, kycStatus } from "../api/types";
 import { aadhaarSourceLabel } from "../components/OfflineAadhaarForm";
+import { caregiverPassBlockers, latestKycDocs } from "../components/KycStages";
 
 function badgeClass(status: number) {
   if (status === 1) return "bg-emerald-50 text-emerald-800 ring-emerald-200";
@@ -233,7 +234,9 @@ export function AdminKycPack() {
               <Row label="Rates" value={`₹${pack.hourlyRate}/hr · live-in ₹${pack.liveInDayRate}/day${pack.liveInOk ? "" : " · no live-in"}`} />
               <Row label="PAN" value={pack.pan} />
               <Row label="Aadhaar (last 4)" value={pack.aadhaar} />
-              <Row label="Aadhaar check" value={aadhaarSourceLabel(pack.aadhaarSource)} />
+              <Row label="Aadhaar check" value={pack.offlineEkycDone ? "UIDAI offline eKYC · Done" : aadhaarSourceLabel(pack.aadhaarSource)} />
+              <Row label="Council stage" value={pack.kind === 1 || pack.kind === 2 ? "Not required" : pack.councilCompletedAt ? "Done" : "Not done"} />
+              <Row label="Work experience" value={pack.isFresher == null ? "Not answered" : pack.isFresher ? "Skipped" : "Has worked"} />
               <Row label="Verified name" value={pack.aadhaarVerifiedName} />
               <Row label="Verified on" value={pack.aadhaarVerifiedAt?.slice(0, 10)} />
               <Row label="Other ID" value={pack.altIdNumber} />
@@ -255,7 +258,7 @@ export function AdminKycPack() {
             <p className="rounded-xl border border-dashed border-slate-200 bg-white p-6 text-sm text-slate-500">No documents uploaded.</p>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
-              {pack.documents.map((d) => (
+              {latestKycDocs(pack.documents).map((d) => (
                 <DocTile key={d.id} doc={d} onOpen={() => setOpenDoc(d)} />
               ))}
             </div>
@@ -325,26 +328,7 @@ function PassChecklist({ pack }: { pack: AdminKycPackDto }) {
 }
 
 function passBlockers(pack: AdminKycPackDto) {
-  const blocks: string[] = [];
-  const clinical = pack.kind === 0 || pack.kind === 3;
-  if (clinical) {
-    if (!pack.councilName?.trim()) blocks.push(pack.kind === 3 ? "State physiotherapy council name" : "State nursing council name");
-    if (!pack.councilNumber?.trim()) blocks.push(pack.kind === 3 ? "Physiotherapy council number" : "RN/RM number");
-    const expiry = pack.councilExpiry?.slice(0, 10);
-    const today = new Date().toISOString().slice(0, 10);
-    if (!expiry || expiry < today) blocks.push("A council expiry that is today or later");
-    if (!pack.documents.some((d) => d.kind === "Certificate")) blocks.push("Council certificate photo");
-    if (!(pack.education ?? []).some((e) => e.detailsMatch && e.documentId))
-      blocks.push(pack.kind === 3 ? "A confirmed physiotherapy qualification and certificate" : "A confirmed nursing qualification and certificate");
-  }
-  if ((pack.kind === 1 || pack.kind === 2) && !(pack.education ?? []).some((e) => e.detailsMatch && e.documentId) && !(pack.experience ?? []).some((e) => e.detailsMatch && e.documentId))
-    blocks.push("A confirmed training certificate or work record");
-  if ((pack.idKind ?? 0) === 0) {
-    if (!pack.aadhaarVerifiedAt || !pack.aadhaarSource) blocks.push("UIDAI offline eKYC. Only the last 4 digits are stored.");
-  } else if (!pack.altIdNumber?.trim()) {
-    blocks.push("Passport, voter ID, or driving licence number");
-  }
-  return blocks;
+  return caregiverPassBlockers(pack);
 }
 
 function BackgroundReview({

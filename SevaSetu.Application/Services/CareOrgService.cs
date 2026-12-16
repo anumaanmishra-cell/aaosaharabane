@@ -192,6 +192,12 @@ public class CareOrgService
         await _kyc.ConfirmExperienceForAsync(caregiverId, id, ct);
     }
 
+    public async Task SetStaffFresherAsync(int caregiverId, bool isFresher, CancellationToken ct)
+    {
+        await OwnStaffAsync(caregiverId, ct);
+        await _kyc.SetFresherForAsync(caregiverId, isFresher, ct);
+    }
+
     public async Task UpdateStaffLicenceAsync(int caregiverId, PracticeLicenceRequest req, CancellationToken ct)
     {
         await OwnStaffAsync(caregiverId, ct);

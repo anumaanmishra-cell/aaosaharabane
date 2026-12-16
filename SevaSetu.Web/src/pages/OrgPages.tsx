@@ -6,9 +6,8 @@ import { Badge, Card, EmptyState, Err, PageHeader, SearchableSelect, btnPrimary,
 import type { AdminKycPackDto, AdminKycQueueDto, InvoiceDto, StaffDto } from "../api/types";
 import { caregiverKind, kycStatus, visitStatus } from "../api/types";
 import { CouncilFields, IdentityFields } from "../components/IdentityFields";
-import { OfflineAadhaarForm, aadhaarSourceLabel } from "../components/OfflineAadhaarForm";
-import { kycKinds } from "../components/pageBits";
-import { BackgroundForms } from "./caregiver/BackgroundForms";
+import { aadhaarSourceLabel } from "../components/OfflineAadhaarForm";
+import { KycStages, caregiverPassBlockers, latestKycDocs } from "../components/KycStages";
 
 interface ElderPick {
   id: number;
@@ -276,7 +275,7 @@ export function OrgKycPack({ base }: { base: string }) {
       <StaffKycEditor id={id ?? ""} pack={pack} onDone={load} />
       <StaffPassChecklist pack={pack} />
       <div className="grid gap-3 sm:grid-cols-2">
-        {pack.documents.map((d) => (
+        {latestKycDocs(pack.documents).map((d) => (
           <OrgDocTile key={d.id} id={d.id} label={d.label} kind={d.kind} />
         ))}
       </div>
@@ -296,106 +295,24 @@ export function OrgKycPack({ base }: { base: string }) {
 }
 
 function StaffKycEditor({ id, pack, onDone }: { id: string; pack: AdminKycPackDto; onDone: () => void }) {
-  const nursing = pack.kind === 0 || pack.kind === 3;
-  const slots = kycKinds.filter((slot) => slot.kind !== "Certificate" || nursing);
-  const base = `/org/staff/${id}/kyc`;
-  const [name, setName] = useState(pack.councilName ?? "");
-  const [number, setNumber] = useState(pack.councilNumber ?? "");
-  const [expiry, setExpiry] = useState((pack.councilExpiry ?? "").slice(0, 10));
-  const [nuid, setNuid] = useState(pack.nuid ?? "");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState("");
-  async function saveLicence(e: FormEvent) {
-    e.preventDefault();
-    setError("");
-    try {
-      await api.post(`/org/staff/${id}/practice-licence`, { councilName: name, councilNumber: number, councilExpiry: expiry, nuid: pack.kind === 0 ? nuid || null : null });
-      onDone();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed");
-    }
-  }
-  async function upload(kind: string, file: File | undefined) {
-    if (!file) return;
-    setBusy(kind);
-    setError("");
-    const body = new FormData();
-    body.append("file", file);
-    body.append("kind", kind);
-    try {
-      await api.post(base, body);
-      onDone();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed");
-    } finally {
-      setBusy("");
-    }
-  }
   return (
-    <div className="space-y-4">
-      <Err error={error} />
-      <OfflineAadhaarForm
-        verifiedAt={pack.aadhaarVerifiedAt}
-        verifiedName={pack.aadhaarVerifiedName}
-        masked={pack.aadhaar}
-        postTo={`/org/staff/${id}/aadhaar-offline`}
-        onDone={onDone}
-      />
-      {nursing && (
-        <Card>
-          <form className="space-y-2" onSubmit={saveLicence}>
-            <p className="font-medium text-slate-800">{pack.kind === 3 ? "State physiotherapy council" : "State nursing council"}</p>
-            <input className={fieldClass} placeholder={pack.kind === 3 ? "Council name" : "State nursing council"} value={name} onChange={(e) => setName(e.target.value)} required />
-            <input className={fieldClass} placeholder={pack.kind === 3 ? "Registration number" : "RN/RM number"} value={number} onChange={(e) => setNumber(e.target.value)} required />
-            <input className={fieldClass} type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} required />
-            {pack.kind === 0 && <input className={fieldClass} placeholder="NUID (optional)" value={nuid} onChange={(e) => setNuid(e.target.value)} />}
-            <button className={btnPrimary}>Save licence</button>
-          </form>
-        </Card>
-      )}
-      <BackgroundForms nursing={nursing} education={pack.education ?? []} experience={pack.experience ?? []} onDone={onDone} base={base} />
-      {slots.map((slot) => (
-        <Card key={slot.kind}>
-          <form
-            className="space-y-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const input = (e.target as HTMLFormElement).elements.namedItem("file") as HTMLInputElement;
-              upload(slot.kind, input.files?.[0]);
-            }}
-          >
-            <p className="font-medium text-slate-800">
-              {slot.kind === "Certificate" ? (pack.kind === 3 ? "State physiotherapy council certificate" : "State nursing council certificate") : slot.label}
-            </p>
-            <input name="file" type="file" accept="image/jpeg,image/png,image/webp" required />
-            <button className={btnPrimary} disabled={busy === slot.kind}>Save</button>
-          </form>
-        </Card>
-      ))}
-    </div>
+    <KycStages
+      pack={pack}
+      onDone={onDone}
+      paths={{
+        aadhaar: `/org/staff/${id}/aadhaar-offline`,
+        licence: `/org/staff/${id}/practice-licence`,
+        document: `/org/staff/${id}/kyc`,
+        education: `/org/staff/${id}/kyc/education`,
+        experience: `/org/staff/${id}/kyc/experience`,
+        fresher: `/org/staff/${id}/kyc/fresher`
+      }}
+    />
   );
 }
 
 function StaffPassChecklist({ pack }: { pack: AdminKycPackDto }) {
-  const blocks: string[] = [];
-  const clinical = pack.kind === 0 || pack.kind === 3;
-  if (clinical) {
-    if (!pack.councilName?.trim()) blocks.push(pack.kind === 3 ? "State physiotherapy council name" : "State nursing council name");
-    if (!pack.councilNumber?.trim()) blocks.push(pack.kind === 3 ? "Physiotherapy council number" : "RN/RM number");
-    const expiry = pack.councilExpiry?.slice(0, 10);
-    const today = new Date().toISOString().slice(0, 10);
-    if (!expiry || expiry < today) blocks.push("A council expiry that is today or later");
-    if (!pack.documents.some((d) => d.kind === "Certificate")) blocks.push("Council certificate photo");
-    if (!(pack.education ?? []).some((e) => e.detailsMatch && e.documentId))
-      blocks.push(pack.kind === 3 ? "A confirmed physiotherapy qualification and certificate" : "A confirmed nursing qualification and certificate");
-  }
-  if ((pack.kind === 1 || pack.kind === 2) && !(pack.education ?? []).some((e) => e.detailsMatch && e.documentId) && !(pack.experience ?? []).some((e) => e.detailsMatch && e.documentId))
-    blocks.push("A confirmed training certificate or work record");
-  if ((pack.idKind ?? 0) === 0) {
-    if (!pack.aadhaarVerifiedAt || !pack.aadhaarSource) blocks.push("UIDAI offline eKYC. Only the last 4 digits are stored.");
-  } else if (!pack.altIdNumber?.trim()) {
-    blocks.push("Passport, voter ID, or driving licence number");
-  }
+  const blocks = caregiverPassBlockers(pack);
   if (blocks.length === 0) return <p className="text-sm text-emerald-700">Nothing is blocking Pass.</p>;
   return (
     <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">

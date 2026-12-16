@@ -51,6 +51,22 @@ public class PhotoStore(IConfiguration config, IWebHostEnvironment env) : IPhoto
         return (File.OpenRead(path), GuessType(key));
     }
 
+    public async Task DeleteAsync(string key, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(key) || key.Contains("..") || key.Contains('/') || key.Contains('\\'))
+            return;
+        var conn = config["Blob:ConnectionString"];
+        var containerName = config["Blob:Container"] ?? "sevasetu-photos";
+        if (!string.IsNullOrWhiteSpace(conn))
+        {
+            var blob = new BlobContainerClient(conn, containerName).GetBlobClient(key);
+            await blob.DeleteIfExistsAsync(cancellationToken: ct);
+            return;
+        }
+        var path = Path.Combine(env.ContentRootPath, "App_Data", "photos", key);
+        if (File.Exists(path)) File.Delete(path);
+    }
+
     static string? Detect(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)

@@ -204,6 +204,10 @@ export interface MyKycDto {
   nuid?: string | null;
   education?: EducationDto[];
   experience?: ExperienceDto[];
+  idKind?: number;
+  offlineEkycDone?: boolean;
+  isFresher?: boolean | null;
+  councilCompletedAt?: string | null;
 }
 
 export interface OrgKycPackDto {
@@ -273,6 +277,9 @@ export interface AdminKycPackDto {
   documents: KycDocDto[];
   education?: EducationDto[];
   experience?: ExperienceDto[];
+  isFresher?: boolean | null;
+  councilCompletedAt?: string | null;
+  offlineEkycDone?: boolean;
 }
 
 export interface AuditDto {

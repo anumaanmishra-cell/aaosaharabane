@@ -142,6 +142,8 @@ public class CaregiverProfile : IHasPostalAddress, IHasAadhaar
     public string? CouncilName { get; set; }
     public string? CouncilNumber { get; set; }
     public DateTime? CouncilExpiry { get; set; }
+    public DateTime? CouncilCompletedAt { get; set; }
+    public bool? IsFresher { get; set; }
     public string? Nuid { get; set; }
     public int? CountryId { get; set; }
     public int? StateId { get; set; }

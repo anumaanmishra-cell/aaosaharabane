@@ -39,7 +39,24 @@ public class KycPassTests
         Assert.Contains("qualification", qualification.Message, StringComparison.OrdinalIgnoreCase);
 
         cg.Education.Add(new CaregiverEducation { Qualification = "GNM", Institute = "Delhi", YearCompleted = 2018, DocumentId = 1, DetailsMatch = true });
+        var fresher = Assert.Throws<AppException>(() => KycService.AssertPassCaregiver(cg));
+        Assert.Contains("fresher", fresher.Message, StringComparison.OrdinalIgnoreCase);
+
+        cg.IsFresher = false;
+        var work = Assert.Throws<AppException>(() => KycService.AssertPassCaregiver(cg));
+        Assert.Contains("work record", work.Message, StringComparison.OrdinalIgnoreCase);
+
+        cg.IsFresher = true;
         KycService.AssertPassCaregiver(cg);
+    }
+
+    [Fact]
+    public void A_second_identity_file_replaces_the_previous_one_and_qualifications_do_not()
+    {
+        Assert.True(KycService.ReplacesPreviousFile("Pan"));
+        Assert.True(KycService.ReplacesPreviousFile("Certificate"));
+        Assert.False(KycService.ReplacesPreviousFile("Education"));
+        Assert.False(KycService.ReplacesPreviousFile("Experience"));
     }
 
     [Fact]
@@ -51,9 +68,10 @@ public class KycPassTests
         cg.AltIdNumber = "Z1234567";
 
         var blocked = Assert.Throws<AppException>(() => KycService.AssertPassCaregiver(cg));
-        Assert.Contains("work record", blocked.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("training", blocked.Message, StringComparison.OrdinalIgnoreCase);
 
-        cg.Experience.Add(new CaregiverExperience { Employer = "Sharma household", RoleTitle = "Ayah", StartedOn = DateTime.UtcNow.Date.AddYears(-2), DocumentId = 2, DetailsMatch = true });
+        cg.Education.Add(new CaregiverEducation { Qualification = "Home care training", Institute = "Local centre", YearCompleted = 2020, DocumentId = 4, DetailsMatch = true });
+        cg.IsFresher = true;
         KycService.AssertPassCaregiver(cg);
     }
 
@@ -63,7 +81,8 @@ public class KycPassTests
         var cg = Caregiver();
         cg.IdKind = IdentityKind.Passport;
         cg.AltIdNumber = "Z1234567";
-        cg.Experience.Add(new CaregiverExperience { Employer = "Home", RoleTitle = "Attendant", StartedOn = DateTime.UtcNow.Date.AddYears(-1), DocumentId = 3, DetailsMatch = true });
+        cg.Education.Add(new CaregiverEducation { Qualification = "Home care training", Institute = "Local centre", YearCompleted = 2020, DocumentId = 3, DetailsMatch = true });
+        cg.IsFresher = true;
 
         KycService.AssertPassCaregiver(cg);
     }

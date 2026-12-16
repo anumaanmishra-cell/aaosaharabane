@@ -23,11 +23,13 @@ public record KycDecisionRequest(KycStatus Status, string? Reason);
 public record KycDocDto(int Id, string Kind, string Label, string? ContentType, bool DetailsMatch = false);
 public record EducationDto(int Id, string Qualification, string Institute, int YearCompleted, int? DocumentId, bool DetailsMatch);
 public record ExperienceDto(int Id, string Employer, string RoleTitle, DateTime StartedOn, DateTime? EndedOn, int? DocumentId, bool DetailsMatch);
+public record FresherRequest(bool IsFresher);
 public record MyKycDto(
     int CaregiverId, KycStatus Status, string? Reason, bool AgencyHandles, List<KycDocDto> Documents,
     CaregiverKind Kind, string? Aadhaar, DateTime? AadhaarVerifiedAt, AadhaarSource AadhaarSource, string? AadhaarVerifiedName,
     string? CouncilName, string? CouncilNumber, DateTime? CouncilExpiry, string? Nuid,
-    List<EducationDto>? Education = null, List<ExperienceDto>? Experience = null);
+    List<EducationDto>? Education = null, List<ExperienceDto>? Experience = null,
+    IdentityKind IdKind = IdentityKind.Aadhaar, bool OfflineEkycDone = false, bool? IsFresher = null, DateTime? CouncilCompletedAt = null);
 public record AadhaarCheckDto(string Aadhaar, DateTime AadhaarVerifiedAt, AadhaarSource AadhaarSource, string AadhaarVerifiedName);
 public record PracticeLicenceRequest(string CouncilName, string CouncilNumber, DateTime CouncilExpiry, string? Nuid);
 public record OrgLicenceRequest(bool ClaimsClinicalNursing, string? ClinicalLicenceNo, string? ClinicalLicenceAuthority);
@@ -69,7 +71,10 @@ public record AdminKycPackDto(
     string? AadhaarVerifiedName = null,
     string? AadhaarRef = null,
     List<EducationDto>? Education = null,
-    List<ExperienceDto>? Experience = null);
+    List<ExperienceDto>? Experience = null,
+    bool? IsFresher = null,
+    DateTime? CouncilCompletedAt = null,
+    bool OfflineEkycDone = false);
 public record DisableUserRequest(string UserId, bool IsActive);
 public record AdminUserDto(string Id, string FullName, string Email, string Phone, bool IsActive, string Role);
 public record OrgKycQueueDto(string Kind, int Id, string Name, string City, KycStatus Status, int DocumentCount);

@@ -76,6 +76,13 @@ public class OrgController(CareOrgService org) : ControllerBase
         return Ok();
     }
 
+    [HttpPost("staff/{id:int}/kyc/fresher")]
+    public async Task<IActionResult> StaffFresher(int id, FresherRequest req, CancellationToken ct)
+    {
+        await org.SetStaffFresherAsync(id, req.IsFresher, ct);
+        return Ok();
+    }
+
     [HttpPost("staff/{id:int}/practice-licence")]
     public async Task<IActionResult> StaffLicence(int id, PracticeLicenceRequest req, CancellationToken ct)
     {

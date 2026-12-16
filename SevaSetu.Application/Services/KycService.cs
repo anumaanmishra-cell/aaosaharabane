@@ -69,7 +69,8 @@ public class KycService
         return new MyKycDto(
             cg.Id, cg.KycStatus, cg.KycReason, cg.AgencyId != null || cg.HospitalOrgId != null, docs,
             cg.Kind, LookupService.DisplayAadhaar(cg.Aadhaar.Last4), cg.Aadhaar.VerifiedAt, cg.Aadhaar.Source, cg.Aadhaar.VerifiedName,
-            cg.CouncilName, cg.CouncilNumber, cg.CouncilExpiry, cg.Nuid, education, experience);
+            cg.CouncilName, cg.CouncilNumber, cg.CouncilExpiry, cg.Nuid, education, experience,
+            cg.IdKind, OfflineEkycDone(cg.Aadhaar), cg.IsFresher, cg.CouncilCompletedAt);
     }
 
     public async Task<AdminKycPackDto> AdminKycPackAsync(int caregiverId, CancellationToken ct)
@@ -187,11 +188,25 @@ public class KycService
         var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
             ?? throw new AppException("Caregiver profile not found.", 404);
         var (norm, label) = NormalizeKycKind(kind);
+        if (norm == "Certificate")
+            RequireIdentity(cg);
         var (key, storedType) = await _photos.SaveAsync(content, ct);
+        var previous = ReplacesPreviousFile(norm)
+            ? await _db.KycDocuments.Where(d => d.CaregiverId == cg.Id && d.Kind == norm).ToListAsync(ct)
+            : new List<KycDocument>();
+        foreach (var row in previous)
+            _db.KycDocuments.Remove(row);
         _db.KycDocuments.Add(new KycDocument { CaregiverId = cg.Id, Kind = norm, Label = label, BlobKey = key, ContentType = storedType });
         if (norm == "Police") cg.BackgroundCheckFlag = true;
+        if (norm == "Certificate")
+            StampCouncil(cg, true);
         Reopen(cg);
         await _db.SaveChangesAsync(ct);
+        foreach (var row in previous)
+        {
+            if (!string.IsNullOrEmpty(row.BlobKey))
+                await _photos.DeleteAsync(row.BlobKey, ct);
+        }
     }
 
     private static (string Kind, string Label) NormalizeKycKind(string kind)
@@ -213,6 +228,13 @@ public class KycService
 
     public static void AssertPassCaregiver(CaregiverProfile cg)
     {
+        if (cg.IdKind == IdentityKind.Aadhaar)
+        {
+            if (!OfflineEkycDone(cg.Aadhaar))
+                throw new AppException("Pass is blocked until UIDAI offline eKYC is verified. Only the last 4 digits are stored.");
+        }
+        else if (string.IsNullOrWhiteSpace(cg.AltIdNumber))
+            throw new AppException("Pass is blocked until a passport, voter ID, or driving licence number is on the profile.");
         if (CareKinds.IsClinical(cg.Kind))
         {
             var physio = cg.Kind == CaregiverKind.Physio;
@@ -235,15 +257,12 @@ public class KycService
                     ? "Pass is blocked until a physiotherapy qualification is saved and the certificate is confirmed to match."
                     : "Pass is blocked until a nursing qualification is saved and the certificate is confirmed to match.");
         }
-        if (cg.IdKind == IdentityKind.Aadhaar)
-        {
-            if (cg.Aadhaar.VerifiedAt is null || cg.Aadhaar.Source == AadhaarSource.None || string.IsNullOrWhiteSpace(cg.Aadhaar.Last4) || cg.Aadhaar.Last4.Length != 4)
-                throw new AppException("Pass is blocked until UIDAI offline eKYC is verified. Only the last 4 digits are stored.");
-        }
-        else if (string.IsNullOrWhiteSpace(cg.AltIdNumber))
-            throw new AppException("Pass is blocked until a passport, voter ID, or driving licence number is on the profile.");
-        if (CareKinds.IsSupport(cg.Kind) && !ConfirmedEducation(cg) && !ConfirmedExperience(cg))
-            throw new AppException("Pass is blocked until a training certificate or work record is saved and confirmed to match the document.");
+        else if (!ConfirmedEducation(cg))
+            throw new AppException("Pass is blocked until a training certificate is saved and confirmed to match the document.");
+        if (cg.IsFresher is null)
+            throw new AppException("Pass is blocked until the caregiver says whether they are a fresher.");
+        if (cg.IsFresher == false && !ConfirmedExperience(cg))
+            throw new AppException("Pass is blocked until a work record is saved and confirmed to match the document.");
     }
 
     public static void AssertPassOrg(bool claimsClinical, string? licenceNo, IEnumerable<OrgDocument> documents)
@@ -266,7 +285,7 @@ public class KycService
             cg.Country?.Name, cg.State?.Name, cg.District?.Name,
             cg.KycStatus, cg.KycReason, docs,
             cg.CouncilName, cg.Nuid, cg.Aadhaar.VerifiedAt, cg.Aadhaar.Source, cg.Aadhaar.VerifiedName, cg.Aadhaar.ReferenceId,
-            MapEducation(cg), MapExperience(cg));
+            MapEducation(cg), MapExperience(cg), cg.IsFresher, cg.CouncilCompletedAt, OfflineEkycDone(cg.Aadhaar));
 
     static bool ConfirmedEducation(CaregiverProfile cg) =>
         cg.Education.Any(e => e.DetailsMatch && e.DocumentId is > 0);
@@ -488,11 +507,14 @@ public class KycService
             ?? throw new AppException("Caregiver profile not found.", 404);
         if (!CareKinds.IsClinical(cg.Kind))
             throw new AppException("Council registration is only for a nurse or physio.");
+        RequireIdentity(cg);
         LookupService.RequireClinicalCouncil(cg.Kind, req.CouncilName, req.CouncilNumber, req.CouncilExpiry);
         cg.CouncilName = req.CouncilName.Trim();
         cg.CouncilNumber = req.CouncilNumber.Trim();
         cg.CouncilExpiry = req.CouncilExpiry;
         cg.Nuid = LookupService.OptionalNuid(cg.Kind, req.Nuid);
+        var hasCertificate = await _db.KycDocuments.AnyAsync(d => d.CaregiverId == cg.Id && d.Kind == "Certificate", ct);
+        StampCouncil(cg, hasCertificate);
         Reopen(cg);
         await _db.SaveChangesAsync(ct);
     }
@@ -533,6 +555,7 @@ public class KycService
             throw new AppException("Write the institute or school.");
         var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
             ?? throw new AppException("Caregiver profile not found.", 404);
+        await RequireReadyForQualificationAsync(cg, ct);
         var (key, storedType) = await _photos.SaveAsync(content, ct);
         var doc = new KycDocument
         {
@@ -549,7 +572,8 @@ public class KycService
             Qualification = qualification.Trim(),
             Institute = institute.Trim(),
             YearCompleted = year,
-            Document = doc
+            Document = doc,
+            DetailsMatch = true
         });
         Reopen(cg);
         await _db.SaveChangesAsync(ct);
@@ -592,6 +616,7 @@ public class KycService
             throw new AppException("End date cannot be before the start date.");
         var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
             ?? throw new AppException("Caregiver profile not found.", 404);
+        await RequireReadyForExperienceAsync(cg, ct);
         var (key, storedType) = await _photos.SaveAsync(content, ct);
         var doc = new KycDocument
         {
@@ -609,8 +634,10 @@ public class KycService
             RoleTitle = roleTitle.Trim(),
             StartedOn = startedOn.Date,
             EndedOn = endedOn?.Date,
-            Document = doc
+            Document = doc,
+            DetailsMatch = true
         });
+        cg.IsFresher = false;
         Reopen(cg);
         await _db.SaveChangesAsync(ct);
     }
@@ -678,6 +705,75 @@ public class KycService
         }
         else throw new AppException("Agency or hospital login required.", 403);
         await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task SetFresherAsync(bool isFresher, CancellationToken ct)
+    {
+        var cg = await _access.RequireCaregiverAsync(ct);
+        await SetFresherForAsync(cg.Id, isFresher, ct);
+    }
+
+    public async Task SetFresherForAsync(int caregiverId, bool isFresher, CancellationToken ct)
+    {
+        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
+            ?? throw new AppException("Caregiver profile not found.", 404);
+        await RequireReadyForExperienceAsync(cg, ct);
+        cg.IsFresher = isFresher;
+        Reopen(cg);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public static bool OfflineEkycDone(AadhaarCheck aadhaar) =>
+        aadhaar.VerifiedAt is not null && aadhaar.Source == AadhaarSource.OfflineXml && aadhaar.Last4 is { Length: 4 };
+
+    public static bool IdentityDone(CaregiverProfile cg) =>
+        cg.IdKind == IdentityKind.Aadhaar ? OfflineEkycDone(cg.Aadhaar) : !string.IsNullOrWhiteSpace(cg.AltIdNumber);
+
+    public static bool ReplacesPreviousFile(string kind) =>
+        kind is "Aadhaar" or "Selfie" or "Pan" or "Certificate" or "Police" or "Passport" or "Voter" or "Dl" or "Id";
+
+    static void RequireIdentity(CaregiverProfile cg)
+    {
+        if (IdentityDone(cg)) return;
+        throw new AppException(cg.IdKind == IdentityKind.Aadhaar
+            ? "Complete UIDAI offline eKYC before this stage."
+            : "Complete identity before this stage.");
+    }
+
+    async Task RequireReadyForQualificationAsync(CaregiverProfile cg, CancellationToken ct)
+    {
+        RequireIdentity(cg);
+        if (!CareKinds.IsClinical(cg.Kind) || cg.CouncilCompletedAt is not null) return;
+        var hasCertificate = await _db.KycDocuments.AnyAsync(d => d.CaregiverId == cg.Id && d.Kind == "Certificate", ct);
+        StampCouncil(cg, hasCertificate);
+        if (cg.CouncilCompletedAt is not null) return;
+        throw new AppException(cg.Kind == CaregiverKind.Physio
+            ? "Complete the state physiotherapy council stage before a qualification."
+            : "Complete the state nursing council stage before a qualification.");
+    }
+
+    async Task RequireReadyForExperienceAsync(CaregiverProfile cg, CancellationToken ct)
+    {
+        await RequireReadyForQualificationAsync(cg, ct);
+        var ready = await _db.CaregiverEducations.AnyAsync(e => e.CaregiverId == cg.Id && e.DetailsMatch && e.DocumentId != null, ct);
+        if (!ready)
+            throw new AppException("Add a qualification before work experience.");
+    }
+
+    static void StampCouncil(CaregiverProfile cg, bool hasCertificate)
+    {
+        var ready = CareKinds.IsClinical(cg.Kind)
+            && !string.IsNullOrWhiteSpace(cg.CouncilName)
+            && !string.IsNullOrWhiteSpace(cg.CouncilNumber)
+            && cg.CouncilExpiry is not null
+            && cg.CouncilExpiry.Value.Date >= DateTime.UtcNow.Date
+            && hasCertificate;
+        if (!ready)
+        {
+            cg.CouncilCompletedAt = null;
+            return;
+        }
+        cg.CouncilCompletedAt ??= DateTime.UtcNow;
     }
 
     static void Reopen(CaregiverProfile row)

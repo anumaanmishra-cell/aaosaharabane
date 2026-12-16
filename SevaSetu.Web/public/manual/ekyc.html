@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Complete offline eKYC — AaoSaharaBane</title>
+  <style>
+    :root { color-scheme: light; }
+    body { font-family: Segoe UI, Arial, sans-serif; color: #1e293b; margin: 0; background: #f8fafc; }
+    header, main { max-width: 820px; margin: 0 auto; padding: 24px 16px; }
+    header { background: #fff; border-bottom: 1px solid #e2e8f0; }
+    h1 { margin: 0 0 8px; color: #0f766e; }
+    h2 { margin-top: 0; }
+    a { color: #0f766e; }
+    .hi { color: #64748b; font-weight: 500; }
+    section { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; margin: 16px 0; }
+    ol, ul { padding-left: 1.2rem; }
+    .note { background: #f8fafc; border-radius: 8px; padding: 12px 14px; }
+    button { background: #0f766e; color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font: inherit; }
+    @media print {
+      body { background: #fff; }
+      header, section { break-inside: avoid; }
+      section { break-before: page; border: 0; padding: 0; }
+      button, .back { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <p class="back"><a href="index.html">User manual</a></p>
+    <h1>Complete offline eKYC</h1>
+    <p class="hi">ऑफलाइन ई-केवाईसी</p>
+    <p>Use this when the account ID is Aadhaar and you do not already have the signed file. Open it from the <strong>UIDAI offline eKYC</strong> box on the KYC page.</p>
+    <button type="button" onclick="window.print()">Print</button>
+  </header>
+  <main>
+    <section>
+      <h2>What the app keeps</h2>
+      <p>The app checks that UIDAI signed the file, then stores only the last 4 digits, the name on the file, and a reference. The full number, the file, and the share code are not saved.</p>
+      <p>A passport, voter ID, or driving licence does not need this file.</p>
+    </section>
+
+    <section>
+      <h2>1. Download the file from myAadhaar</h2>
+      <p>Open <a href="https://myaadhaar.uidai.gov.in" target="_blank" rel="noreferrer">myaadhaar.uidai.gov.in</a>.</p>
+      <ol>
+        <li>Sign in with the Aadhaar number and the OTP sent to the registered mobile.</li>
+        <li>Open <strong>Offline KYC</strong> (Paperless Offline eKYC).</li>
+        <li>Set a <strong>4-character share code</strong> of letters and digits. Remember it. This is the password for the file.</li>
+        <li>Download the <strong>ZIP</strong>. Do not unzip it. Do not upload the XML inside the ZIP.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>2. Upload it in AaoSaharaBane</h2>
+      <ol>
+        <li>Sign in and open <strong>KYC</strong>. An independent caregiver uses their own KYC page. An agency or hospital uses the same form for its signer, or for a staff caregiver from that person’s KYC page.</li>
+        <li>Under <strong>UIDAI offline eKYC</strong>, choose the ZIP.</li>
+        <li>Type the same 4-character share code.</li>
+        <li>Tap <strong>Verify offline eKYC</strong>.</li>
+      </ol>
+      <p>When it succeeds, the page shows <strong>Verified</strong>, the name from the file, a mask such as XXXX-XXXX-1234, and the date. Until then it stays <strong>Not verified yet</strong>, and an admin cannot Pass an Aadhaar identity.</p>
+    </section>
+
+    <section>
+      <h2>If the check fails</h2>
+      <div class="note">
+        <ul>
+          <li>The share code must be the same 4 characters you set on myAadhaar.</li>
+          <li>The ZIP must be under 1 MB and must be the file from myAadhaar, not a renamed XML.</li>
+          <li>A wrong share code, or a file that was changed, fails the check and nothing from the file is stored.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -762,6 +762,9 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTime?>("CouncilCompletedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime?>("CouncilExpiry")
                         .HasColumnType("datetime2");
 
@@ -811,6 +814,9 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(8)
                         .HasColumnType("nvarchar(8)");
+
+                    b.Property<bool?>("IsFresher")
+                        .HasColumnType("bit");
 
                     b.Property<int>("Kind")
                         .HasColumnType("int");

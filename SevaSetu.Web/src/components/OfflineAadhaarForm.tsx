@@ -51,7 +51,10 @@ export function OfflineAadhaarForm({
     <form className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm" onSubmit={submit}>
       <p className="font-medium text-slate-800">UIDAI offline eKYC</p>
       <p className="text-sm text-slate-600">
-        Download the signed file from myAadhaar. We check UIDAI’s signature and store only the last 4 digits.
+        Download the signed file from myAadhaar. We check UIDAI’s signature and store only the last 4 digits.{" "}
+        <a className="text-brand-700" href="/manual/ekyc.html" target="_blank" rel="noreferrer">
+          Don’t have the file? See how to download it.
+        </a>
       </p>
       {verifiedAt ? (
         <p className="text-sm text-emerald-700">

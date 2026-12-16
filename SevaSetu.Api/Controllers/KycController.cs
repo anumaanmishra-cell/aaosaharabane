@@ -91,6 +91,13 @@ public class KycController(KycService kyc) : ControllerBase
         await kyc.ConfirmExperienceAsync(id, ct);
         return Ok();
     }
+    [HttpPost("me/kyc/fresher")]
+    [Authorize(Roles = AppRoles.Caregiver)]
+    public async Task<IActionResult> Fresher(FresherRequest req, CancellationToken ct)
+    {
+        await kyc.SetFresherAsync(req.IsFresher, ct);
+        return Ok();
+    }
     [HttpPost("me/practice-licence")]
     [Authorize(Roles = AppRoles.Caregiver)]
     public async Task<IActionResult> PracticeLicence(PracticeLicenceRequest req, CancellationToken ct)
