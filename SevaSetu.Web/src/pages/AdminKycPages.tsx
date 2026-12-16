@@ -13,13 +13,13 @@ function badgeClass(status: number) {
   return "bg-amber-50 text-amber-900 ring-amber-200";
 }
 
-async function blobUrl(id: number) {
-  const r = await api.get(`/kyc-docs/${id}`, { responseType: "blob" });
+async function blobUrl(id: number, base: string) {
+  const r = await api.get(`/${base}/${id}`, { responseType: "blob" });
   return URL.createObjectURL(r.data);
 }
 
-async function downloadDoc(id: number, label: string) {
-  const r = await api.get(`/kyc-docs/${id}`, { params: { download: true }, responseType: "blob" });
+async function downloadDoc(id: number, label: string, base: string) {
+  const r = await api.get(`/${base}/${id}`, { params: { download: true }, responseType: "blob" });
   const url = URL.createObjectURL(r.data);
   const a = document.createElement("a");
   a.href = url;
@@ -37,18 +37,20 @@ function Row({ label, value }: { label: string; value?: string | number | null }
   );
 }
 
-function DocumentViewer({
+export function DocumentViewer({
   doc,
-  onClose
+  onClose,
+  base = "kyc-docs"
 }: {
   doc: KycDocDto;
   onClose: () => void;
+  base?: string;
 }) {
   const [src, setSrc] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
     let url = "";
-    blobUrl(doc.id)
+    blobUrl(doc.id, base)
       .then((u) => {
         url = u;
         setSrc(u);
@@ -57,7 +59,7 @@ function DocumentViewer({
     return () => {
       if (url) URL.revokeObjectURL(url);
     };
-  }, [doc.id]);
+  }, [doc.id, base]);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4" onClick={onClose}>
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
@@ -70,7 +72,7 @@ function DocumentViewer({
             <button
               type="button"
               className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
-              onClick={() => downloadDoc(doc.id, doc.label)}
+              onClick={() => downloadDoc(doc.id, doc.label, base)}
             >
               Download
             </button>
@@ -89,18 +91,18 @@ function DocumentViewer({
   );
 }
 
-function DocTile({ doc, onOpen }: { doc: KycDocDto; onOpen: () => void }) {
+export function DocTile({ doc, onOpen, base = "kyc-docs" }: { doc: KycDocDto; onOpen: () => void; base?: string }) {
   const [src, setSrc] = useState("");
   useEffect(() => {
     let url = "";
-    blobUrl(doc.id).then((u) => {
+    blobUrl(doc.id, base).then((u) => {
       url = u;
       setSrc(u);
     }).catch(() => undefined);
     return () => {
       if (url) URL.revokeObjectURL(url);
     };
-  }, [doc.id]);
+  }, [doc.id, base]);
   return (
     <button
       type="button"
@@ -201,13 +203,16 @@ export function AdminKycPack() {
   return (
     <div>
       {openDoc && <DocumentViewer doc={openDoc} onClose={() => setOpenDoc(null)} />}
-      <Link className="mb-4 inline-block text-sm text-brand-700" to="/admin">
-        ← Back to queue
+      <Link className="mb-4 inline-block text-sm text-brand-700" to={pack.orgKind && pack.orgId ? `/admin/orgs/${pack.orgKind}/${pack.orgId}` : "/admin"}>
+        {pack.orgName ? `← Back to ${pack.orgName}` : "← Back to queue"}
       </Link>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-2xl font-semibold text-slate-900">{pack.fullName}</h2>
           <p className="mt-1 text-sm text-slate-500">{pack.phone} · {caregiverKind[pack.kind]}</p>
+          {pack.orgName && (
+            <p className="mt-1 text-sm text-slate-600">Works for {pack.orgName}</p>
+          )}
         </div>
         <span className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 ${badgeClass(pack.status)}`}>
           {kycStatus[pack.status] ?? pack.status}
@@ -266,6 +271,8 @@ export function AdminKycPack() {
         </section>
       </div>
 
+      {pack.kind === 0 && <CouncilRegisterCheck pack={pack} />}
+
       <BackgroundReview title="Education and training" rows={(pack.education ?? []).map((r: EducationDto) => ({
         id: r.id,
         text: `${r.qualification} · ${r.institute} · ${r.yearCompleted}`,
@@ -309,6 +316,33 @@ export function AdminKycPack() {
         </div>
       </section>
     </div>
+  );
+}
+
+function CouncilRegisterCheck({ pack }: { pack: AdminKycPackDto }) {
+  const name = pack.aadhaarVerifiedName || pack.fullName;
+  return (
+    <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <h3 className="font-semibold text-slate-900">State nursing council check</h3>
+      <p className="mt-2 text-sm text-slate-600">
+        Open the Indian Nursing Council register and match the name, council, and RN/RM below. This is an extra check. Opening the register does not Pass or Fail this person.
+      </p>
+      <dl className="mt-3">
+        <Row label="Name to match" value={name} />
+        <Row label="Council" value={pack.councilName} />
+        <Row label="RN/RM" value={pack.councilNumber} />
+        <Row label="NUID" value={pack.nuid} />
+      </dl>
+      <a
+        className="mt-3 inline-flex rounded-lg border border-brand-600 px-4 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
+        href="https://nrts.indiannursingcouncil.gov.in"
+        target="_blank"
+        rel="noreferrer"
+      >
+        Open the government register
+      </a>
+      <p className="mt-2 text-xs text-slate-500">On that page, use Check NUID Status. Compare the name and the state council with this profile.</p>
+    </section>
   );
 }
 

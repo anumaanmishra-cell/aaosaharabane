@@ -74,13 +74,16 @@ public record AdminKycPackDto(
     List<ExperienceDto>? Experience = null,
     bool? IsFresher = null,
     DateTime? CouncilCompletedAt = null,
-    bool OfflineEkycDone = false);
+    bool OfflineEkycDone = false,
+    string? OrgKind = null,
+    int? OrgId = null,
+    string? OrgName = null);
 public record DisableUserRequest(string UserId, bool IsActive);
 public record AdminUserDto(string Id, string FullName, string Email, string Phone, bool IsActive, string Role);
 public record OrgKycQueueDto(string Kind, int Id, string Name, string City, KycStatus Status, int DocumentCount);
 public record OrgKycPackDto(
     string Kind, int Id, string Name, string? LegalName, string? Pan, string? Gstin, string? Cin, bool ClaimsClinicalNursing, KycStatus Status, string? Reason, List<KycDocDto> Documents,
-    string? ClinicalLicenceNo = null, string? ClinicalLicenceAuthority = null, string? SignerAadhaar = null, DateTime? AadhaarVerifiedAt = null, AadhaarSource AadhaarSource = AadhaarSource.None, string? AadhaarVerifiedName = null);
+    string? ClinicalLicenceNo = null, string? ClinicalLicenceAuthority = null, string? SignerAadhaar = null, DateTime? AadhaarVerifiedAt = null, AadhaarSource AadhaarSource = AadhaarSource.None, string? AadhaarVerifiedName = null, List<StaffDto>? Staff = null);
 public record ShareHospitalRequest(int ElderId, int HospitalId);
 public record HospitalPickDto(int Id, string Name, string City, KycStatus KycStatus);
 public record DeleteAccountRequest(bool Confirm);

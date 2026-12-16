@@ -51,6 +51,23 @@ public class KycPassTests
     }
 
     [Fact]
+    public void Staff_pack_names_the_parent_organisation()
+    {
+        var cg = Caregiver();
+        cg.User = new ApplicationUser { FullName = "Asha" };
+        cg.Education = [];
+        cg.Experience = [];
+        cg.AgencyId = 4;
+        cg.Agency = new Agency { Id = 4, Name = "Care Home" };
+
+        var pack = KycService.MapKycPack(cg, []);
+
+        Assert.Equal("agency", pack.OrgKind);
+        Assert.Equal(4, pack.OrgId);
+        Assert.Equal("Care Home", pack.OrgName);
+    }
+
+    [Fact]
     public void A_second_identity_file_replaces_the_previous_one_and_qualifications_do_not()
     {
         Assert.True(KycService.ReplacesPreviousFile("Pan"));

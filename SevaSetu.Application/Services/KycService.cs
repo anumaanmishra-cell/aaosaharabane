@@ -26,7 +26,7 @@ public class KycService
     {
         _access.RequireAdmin();
         var cg = await _db.Caregivers.Include(c => c.Documents).Include(c => c.Education).Include(c => c.Experience)
-            .FirstOrDefaultAsync(c => c.Id == caregiverId && c.AgencyId == null, ct)
+            .FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
             ?? throw new AppException("Not found.", 404);
         if (req.Status is not (KycStatus.Passed or KycStatus.Failed))
             throw new AppException("Use Pass or Fail.");
@@ -79,7 +79,8 @@ public class KycService
         var cg = await _db.Caregivers.Include(c => c.User).Include(c => c.Documents)
             .Include(c => c.Education).Include(c => c.Experience)
             .Include(c => c.Country).Include(c => c.State).Include(c => c.District)
-            .FirstOrDefaultAsync(c => c.Id == caregiverId && c.AgencyId == null && c.HospitalOrgId == null, ct)
+            .Include(c => c.Agency).Include(c => c.Hospital)
+            .FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
             ?? throw new AppException("Not found.", 404);
         var docs = cg.Documents.OrderByDescending(d => d.Id).Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType, false)).ToList();
         return MapKycPack(cg, docs);
@@ -285,7 +286,10 @@ public class KycService
             cg.Country?.Name, cg.State?.Name, cg.District?.Name,
             cg.KycStatus, cg.KycReason, docs,
             cg.CouncilName, cg.Nuid, cg.Aadhaar.VerifiedAt, cg.Aadhaar.Source, cg.Aadhaar.VerifiedName, cg.Aadhaar.ReferenceId,
-            MapEducation(cg), MapExperience(cg), cg.IsFresher, cg.CouncilCompletedAt, OfflineEkycDone(cg.Aadhaar));
+            MapEducation(cg), MapExperience(cg), cg.IsFresher, cg.CouncilCompletedAt, OfflineEkycDone(cg.Aadhaar),
+            cg.AgencyId != null ? "agency" : cg.HospitalOrgId != null ? "hospital" : null,
+            cg.AgencyId ?? cg.HospitalOrgId,
+            cg.Agency?.Name ?? cg.Hospital?.Name);
 
     static bool ConfirmedEducation(CaregiverProfile cg) =>
         cg.Education.Any(e => e.DetailsMatch && e.DocumentId is > 0);
@@ -359,13 +363,25 @@ public class KycService
     public async Task<OrgKycPackDto> OrgKycPackAsync(string kind, int id, CancellationToken ct)
     {
         _access.RequireAdmin();
+        OrgKycPackDto pack;
         if (kind == "agency")
         {
             var a = await _db.Agencies.Include(x => x.Documents).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
-            return MapOrg("agency", a);
+            pack = MapOrg("agency", a);
         }
-        var h = await _db.Hospitals.Include(x => x.Documents).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
-        return MapOrg("hospital", h);
+        else
+        {
+            var h = await _db.Hospitals.Include(x => x.Documents).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
+            pack = MapOrg("hospital", h);
+        }
+        var staffQuery = kind == "agency"
+            ? _db.Caregivers.AsNoTracking().Where(c => c.AgencyId == id)
+            : _db.Caregivers.AsNoTracking().Where(c => c.HospitalOrgId == id);
+        var staff = await staffQuery
+            .OrderBy(c => c.User.FullName)
+            .Select(c => new StaffDto(c.Id, c.User.FullName, c.Kind, c.KycStatus, c.Phone))
+            .ToListAsync(ct);
+        return pack with { Staff = staff };
     }
 
     public async Task SetOrgKycAsync(string kind, int id, KycDecisionRequest req, CancellationToken ct)

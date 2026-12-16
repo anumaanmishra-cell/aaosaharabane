@@ -5,7 +5,8 @@ import { useAuth } from "../auth/AuthContext";
 import { Badge, Card, EmptyState, Err, PageHeader, btnDanger, btnPrimary, fieldClass } from "../components/ui";
 import { useT } from "../i18n";
 import { OfflineAadhaarForm, aadhaarSourceLabel } from "../components/OfflineAadhaarForm";
-import { kycStatus, type OrgKycPackDto } from "../api/types";
+import { caregiverKind, kycStatus, type KycDocDto, type OrgKycPackDto } from "../api/types";
+import { DocTile, DocumentViewer } from "./AdminKycPages";
 
 function tone(status: number): "amber" | "emerald" | "red" {
   if (status === 1) return "emerald";
@@ -65,7 +66,7 @@ export function AdminOrgQueue() {
   }, []);
   return (
     <div className="space-y-4">
-      <PageHeader title="Agency and hospital KYC" subtitle="Orgs stay out of the directory until Pass." />
+      <PageHeader title="Agency and hospital KYC" subtitle="Open an organisation to review its documents and the caregivers who work there." />
       <Err error={error} />
       {rows.length === 0 ? <EmptyState>No organisations.</EmptyState> : (
         <ul className="grid gap-3 sm:grid-cols-2">
@@ -90,6 +91,7 @@ export function AdminOrgPack() {
   const [pack, setPack] = useState<OrgKycPackDto | null>(null);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
+  const [openDoc, setOpenDoc] = useState<KycDocDto | null>(null);
   function load() {
     return api.get<OrgKycPackDto>(`/admin/orgs/${kind}/${id}`).then((r) => setPack(r.data));
   }
@@ -106,8 +108,10 @@ export function AdminOrgPack() {
     }
   }
   if (!pack) return <Err error={error} />;
+  const staff = pack.staff ?? [];
   return (
     <div className="space-y-4">
+      {openDoc && <DocumentViewer doc={openDoc} base="org-docs" onClose={() => setOpenDoc(null)} />}
       <Link className="text-sm text-brand-700" to="/admin/orgs">Back</Link>
       <PageHeader title={pack.name} subtitle={`${pack.legalName ?? ""} · GSTIN ${pack.gstin ?? "—"} · PAN ${pack.pan ?? "—"}`} />
       <Badge tone={tone(pack.status)}>{kycStatus[pack.status] ?? pack.status}</Badge>
@@ -116,11 +120,41 @@ export function AdminOrgPack() {
       <p className="text-sm text-slate-600">Licence {pack.clinicalLicenceNo ?? "—"} · {pack.clinicalLicenceAuthority ?? "—"}</p>
       <p className="text-sm text-slate-600">Signer Aadhaar {pack.signerAadhaar ?? "—"} · {aadhaarSourceLabel(pack.aadhaarSource)}{pack.aadhaarVerifiedName ? ` · ${pack.aadhaarVerifiedName}` : ""}{pack.aadhaarVerifiedAt ? ` · ${pack.aadhaarVerifiedAt.slice(0, 10)}` : ""}</p>
       <OrgPassChecklist pack={pack} />
-      <ul className="text-sm text-slate-700">
-        {pack.documents.map((d) => (
-          <li key={d.id}>{d.label} ({d.kind}){d.detailsMatch ? " · confirmed" : " · not confirmed"}</li>
-        ))}
-      </ul>
+      <section>
+        <h3 className="mb-2 font-semibold text-slate-900">Documents</h3>
+        {pack.documents.length === 0 ? (
+          <p className="text-sm text-slate-500">No documents uploaded.</p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {pack.documents.map((d) => (
+              <div key={d.id}>
+                <DocTile doc={d} base="org-docs" onOpen={() => setOpenDoc(d)} />
+                <p className={`mt-1 text-xs ${d.detailsMatch ? "text-emerald-700" : "text-amber-800"}`}>
+                  {d.detailsMatch ? "Confirmed" : "Not confirmed"}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      <section>
+        <h3 className="font-semibold text-slate-900">Caregivers</h3>
+        <p className="mt-1 text-sm text-slate-500">Nurses, attendants, ayahs, and physios who work for this {pack.kind}.</p>
+        {staff.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-500">No caregivers linked yet.</p>
+        ) : (
+          <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+            {staff.map((s) => (
+              <li key={s.id} className="rounded-2xl border border-slate-200 bg-white p-4">
+                <p className="font-medium text-slate-900">{s.fullName}</p>
+                <p className="text-sm text-slate-600">{caregiverKind[s.kind] ?? s.kind}{s.phone ? ` · ${s.phone}` : ""}</p>
+                <Badge tone={tone(s.kycStatus)}>{kycStatus[s.kycStatus] ?? s.kycStatus}</Badge>
+                <Link className="mt-3 inline-block text-sm text-brand-700" to={`/admin/kyc/${s.id}`}>Review</Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <input className={fieldClass} placeholder="Fail reason" value={reason} onChange={(e) => setReason(e.target.value)} />
       <div className="flex gap-2">
         <button className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white" onClick={() => decide(1)}>Pass</button>

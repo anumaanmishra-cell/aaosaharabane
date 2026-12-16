@@ -228,6 +228,7 @@ export interface OrgKycPackDto {
   aadhaarVerifiedAt?: string | null;
   aadhaarSource?: number;
   aadhaarVerifiedName?: string | null;
+  staff?: StaffDto[] | null;
 }
 
 export interface AdminKycQueueDto {
@@ -280,6 +281,9 @@ export interface AdminKycPackDto {
   isFresher?: boolean | null;
   councilCompletedAt?: string | null;
   offlineEkycDone?: boolean;
+  orgKind?: string | null;
+  orgId?: number | null;
+  orgName?: string | null;
 }
 
 export interface AuditDto {
