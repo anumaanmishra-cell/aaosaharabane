@@ -43,6 +43,7 @@ public class VisitService
             c.Languages,
             c.Gender,
             c.HourlyRate,
+            c.TwelveHourRate,
             c.LiveInDayRate,
             c.LiveInOk,
             c.CouncilNumber,
@@ -60,7 +61,7 @@ public class VisitService
             var myEps = assign.Where(a => a.CaregiverId == c.Id).Select(a => a.EpisodeId).ToHashSet();
             var mine = ratings.Where(r => myEps.Contains(r.EpisodeId)).Select(r => r.Stars).ToList();
             double? avg = mine.Count == 0 ? null : Math.Round(mine.Average(), 1);
-            return new DirectoryCaregiverDto(c.Id, c.Name, c.City, c.Kind, c.Languages, c.Gender, c.HourlyRate, c.LiveInDayRate, c.LiveInOk, avg, null, null, true, CareKinds.IsClinical(c.Kind) && !string.IsNullOrWhiteSpace(c.CouncilNumber), c.Police || c.BackgroundCheckFlag);
+            return new DirectoryCaregiverDto(c.Id, c.Name, c.City, c.Kind, c.Languages, c.Gender, c.HourlyRate, c.LiveInDayRate, c.LiveInOk, avg, null, null, true, CareKinds.IsClinical(c.Kind) && !string.IsNullOrWhiteSpace(c.CouncilNumber), c.Police || c.BackgroundCheckFlag, c.TwelveHourRate);
         }).ToList();
     }
 

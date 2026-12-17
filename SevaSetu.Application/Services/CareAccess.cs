@@ -140,5 +140,6 @@ public class CareAccess
         new(r.Id, r.ElderId, elderName, r.CaregiverId, r.AgencyId, r.Mode, r.StartAt, r.EndAt, r.Notes, r.Status, r.InstantBook);
 
     public static InvoiceDto MapInvoice(Invoice i) =>
-        new(i.Id, i.Number, i.Total, i.Tax, i.PaymentStatus, i.PaymentMode, i.GstEnabledSnapshot, i.IssuedAt, i.IsCommission);
+        new(i.Id, i.Number, i.Total, i.Tax, i.PaymentStatus, i.PaymentMode, i.GstEnabledSnapshot, i.IssuedAt, i.IsCommission,
+            null, null, i.OrgCutPercent, i.OrgCutAmount, i.StaffShare, i.PlatformFeeAmount, i.ServiceMode);
 }

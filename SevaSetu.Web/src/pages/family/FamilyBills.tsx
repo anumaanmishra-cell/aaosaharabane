@@ -24,6 +24,16 @@ import type {
 import { caregiverKind, kycStatus, requestStatus, visitStatus } from "../../api/types";
 import { OfflineAadhaarForm } from "../../components/OfflineAadhaarForm";
 import { AccountDeleteBar } from "../../pages/CompliancePages";
+import { PayQr } from "../ChargesPage";
+
+async function openBill(id: number) {
+  const r = await api.get<string>(`/invoices/${id}/html`, { responseType: "text" });
+  const page = window.open("", "_blank");
+  if (!page) return;
+  page.document.open();
+  page.document.write(r.data);
+  page.document.close();
+}
 
 import { PhotoThumb, formatWhen, visitLabel } from "../../components/pageBits";
 
@@ -86,7 +96,12 @@ export function FamilyBills() {
           {rows.map((r) => (
             <li key={r.id}>
               <Card>
-                {r.number} · ₹{r.total} {r.isCommission ? "(commission)" : ""}
+                <p>{r.number} · ₹{r.total}</p>
+                {(r.payeeName || r.payeeUpi) && (
+                  <p className="mt-1 text-sm text-slate-600">Pay {r.payeeName || "the biller"}{r.payeeUpi ? ` · ${r.payeeUpi}` : ""}{r.paymentNote ? ` · ${r.paymentNote}` : ""}</p>
+                )}
+                {r.hasPaymentQr && <PayQr path={`/invoices/${r.id}/payment-qr`} label="Payment QR" />}
+                <button type="button" className="mt-2 text-sm text-brand-700" onClick={() => openBill(r.id)}>Open bill</button>
               </Card>
             </li>
           ))}

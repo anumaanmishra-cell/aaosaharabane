@@ -358,7 +358,7 @@ public class CareOrgService
             .Include(i => i.Episode).ThenInclude(e => e.Elder).ThenInclude(e => e.Family).ThenInclude(f => f.User)
             .Where(i =>
                 (org.AgencyId != null && i.AgencyId == org.AgencyId) ||
-                (org.HospitalOrgId != null && i.Episode.HospitalOrgId == org.HospitalOrgId) ||
+                (org.HospitalOrgId != null && (i.HospitalOrgId == org.HospitalOrgId || i.Episode.HospitalOrgId == org.HospitalOrgId)) ||
                 (i.CaregiverId != null && staffIds.Contains(i.CaregiverId.Value)));
         if (paymentStatus is PaymentStatus ps) rows = rows.Where(i => i.PaymentStatus == ps);
         if (elderId is int eid) rows = rows.Where(i => i.Episode.ElderId == eid);
@@ -373,7 +373,8 @@ public class CareOrgService
         return await rows.OrderByDescending(i => i.Id).Take(100)
             .Select(i => new InvoiceDto(
                 i.Id, i.Number, i.Total, i.Tax, i.PaymentStatus, i.PaymentMode, i.GstEnabledSnapshot, i.IssuedAt, i.IsCommission,
-                i.Episode.Elder.FullName, i.Episode.Elder.Family.User.FullName))
+                i.Episode.Elder.FullName, i.Episode.Elder.Family.User.FullName,
+                i.OrgCutPercent, i.OrgCutAmount, i.StaffShare, i.PlatformFeeAmount, i.ServiceMode, false, null, null, null))
             .ToListAsync(ct);
     }
 

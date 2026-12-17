@@ -26,6 +26,16 @@ import { OfflineAadhaarForm } from "../components/OfflineAadhaarForm";
 import { AccountDeleteBar } from "../pages/CompliancePages";
 
 import { PhotoThumb, formatWhen, visitLabel } from "../components/pageBits";
+import { PayQr } from "./ChargesPage";
+
+async function openBill(id: number) {
+  const r = await api.get<string>(`/invoices/${id}/html`, { responseType: "text" });
+  const page = window.open("", "_blank");
+  if (!page) return;
+  page.document.open();
+  page.document.write(r.data);
+  page.document.close();
+}
 
 export function EpisodeDesk({ prefix }: { prefix: string }) {
   const { id } = useParams();
@@ -38,6 +48,8 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
   const [incidents, setIncidents] = useState<IncidentDto[]>([]);
   const [shifts, setShifts] = useState<ShiftDto[]>([]);
   const [invoices, setInvoices] = useState<InvoiceDto[]>([]);
+  const [billService, setBillService] = useState("0");
+  const [billQty, setBillQty] = useState("8");
   const [photos, setPhotos] = useState<{ id: number; kind: string; url: string }[]>([]);
   const [ratings, setRatings] = useState<{ stars: number; comment?: string | null }[]>([]);
   const [score, setScore] = useState("6");
@@ -271,30 +283,55 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
       )}
       <Card>
         <p className="mb-3 text-sm font-medium uppercase tracking-wide text-slate-500">Bills</p>
-        <button
-          className={`${btnSecondary} mb-3`}
-          onClick={() =>
-            act(() =>
-              api.post(`/episodes/${episodeId}/invoices`, {
-                periodStart: new Date().toISOString(),
-                periodEnd: new Date().toISOString(),
-                hoursOrDays: 8,
-                liveIn: false
-              })
-            )
-          }
-        >
-          Issue invoice
-        </button>
-        <ul className="space-y-2 text-sm">
+        <div className="mb-3 grid gap-2 sm:grid-cols-3">
+          <select className={fieldClass} value={billService} onChange={(e) => setBillService(e.target.value)}>
+            <option value="0">Hourly care</option>
+            <option value="1">12-hour shift</option>
+            <option value="2">Live-in day</option>
+          </select>
+          <input className={fieldClass} type="number" min="1" step="1" value={billQty} onChange={(e) => setBillQty(e.target.value)} />
+          <button
+            className={btnSecondary}
+            onClick={() =>
+              act(() =>
+                api.post(`/episodes/${episodeId}/invoices`, {
+                  periodStart: new Date().toISOString(),
+                  periodEnd: new Date().toISOString(),
+                  hoursOrDays: Number(billQty),
+                  liveIn: billService === "2",
+                  service: Number(billService)
+                })
+              )
+            }
+          >
+            Issue invoice
+          </button>
+        </div>
+        <ul className="space-y-3 text-sm">
           {invoices.map((inv) => (
-            <li key={inv.id} className="flex flex-wrap items-center justify-between gap-2">
-              <span>
-                {inv.number} · ₹{inv.total} · {inv.paymentStatus === 1 ? "Paid" : "Unpaid"} · {inv.gstEnabledSnapshot ? "GST" : "simple bill"}
-              </span>
-              <button className={btnSecondary} onClick={() => act(() => api.put(`/invoices/${inv.id}/pay`, { mode: 1 }))}>
-                Mark UPI
-              </button>
+            <li key={inv.id} className="rounded-xl border border-slate-100 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {inv.number} · ₹{inv.total} · {inv.paymentStatus === 1 ? "Paid" : "Unpaid"} · {inv.isCommission ? "platform fee" : inv.gstEnabledSnapshot ? "GST" : "simple bill"}
+                </span>
+                <span className="flex gap-2">
+                  <button type="button" className="text-brand-700" onClick={() => openBill(inv.id)}>Open bill</button>
+                  {!inv.isCommission && (
+                    <button className={btnSecondary} onClick={() => act(() => api.put(`/invoices/${inv.id}/pay`, { mode: 1 }))}>
+                      Mark UPI
+                    </button>
+                  )}
+                </span>
+              </div>
+              {!inv.isCommission && (inv.payeeName || inv.payeeUpi) && (
+                <p className="mt-1 text-slate-600">Pay {inv.payeeName || "the biller"}{inv.payeeUpi ? ` · ${inv.payeeUpi}` : ""}{inv.paymentNote ? ` · ${inv.paymentNote}` : ""}</p>
+              )}
+              {!inv.isCommission && inv.hasPaymentQr && <PayQr path={`/invoices/${inv.id}/payment-qr`} label="Payment QR" />}
+              {role !== "Family" && !inv.isCommission && (inv.platformFeeAmount ?? 0) > 0 && (
+                <p className="mt-1 text-xs text-slate-500">
+                  Staff share ₹{inv.staffShare} · organisation cut ₹{inv.orgCutAmount} ({inv.orgCutPercent}%) · platform fee ₹{inv.platformFeeAmount}
+                </p>
+              )}
             </li>
           ))}
         </ul>

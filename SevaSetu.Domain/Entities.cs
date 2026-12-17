@@ -99,6 +99,12 @@ public class Agency : IHasPostalAddress, IHasAadhaar
     public string InvoicePrefix { get; set; } = "SS";
     public decimal HourlyRate { get; set; } = 250m;
     public decimal LiveInDayRate { get; set; } = 1800m;
+    public decimal StaffCutPercent { get; set; } = 20m;
+    public string? UpiId { get; set; }
+    public string? PayeeName { get; set; }
+    public string? PaymentNote { get; set; }
+    public string? PaymentQrKey { get; set; }
+    public string? PaymentQrContentType { get; set; }
     public ICollection<Branch> Branches { get; set; } = new List<Branch>();
     public ICollection<CaregiverProfile> Staff { get; set; } = new List<CaregiverProfile>();
 }
@@ -128,6 +134,11 @@ public class CaregiverProfile : IHasPostalAddress, IHasAadhaar
     public decimal HourlyRate { get; set; } = 300m;
     public decimal TwelveHourRate { get; set; } = 1800m;
     public decimal LiveInDayRate { get; set; } = 2000m;
+    public string? UpiId { get; set; }
+    public string? PayeeName { get; set; }
+    public string? PaymentNote { get; set; }
+    public string? PaymentQrKey { get; set; }
+    public string? PaymentQrContentType { get; set; }
     public KycStatus KycStatus { get; set; } = KycStatus.Pending;
     public string? KycReason { get; set; }
     public bool BackgroundCheckFlag { get; set; }
@@ -237,6 +248,21 @@ public class HospitalOrg : IHasPostalAddress, IHasAadhaar
     public string? KycReason { get; set; }
     public string? Cin { get; set; }
     public bool ClaimsClinicalNursing { get; set; }
+    public string? Address { get; set; }
+    public string Sac { get; set; } = "9993";
+    public decimal CgstPercent { get; set; }
+    public decimal SgstPercent { get; set; }
+    public decimal IgstPercent { get; set; }
+    public bool GstEnabled { get; set; }
+    public bool InterState { get; set; }
+    public int? PlaceOfSupplyStateId { get; set; }
+    public string InvoicePrefix { get; set; } = "SS";
+    public decimal StaffCutPercent { get; set; } = 20m;
+    public string? UpiId { get; set; }
+    public string? PayeeName { get; set; }
+    public string? PaymentNote { get; set; }
+    public string? PaymentQrKey { get; set; }
+    public string? PaymentQrContentType { get; set; }
     public ICollection<OrgDocument> Documents { get; set; } = new List<OrgDocument>();
     public int? CountryId { get; set; }
     public int? StateId { get; set; }
@@ -488,6 +514,13 @@ public class Invoice
     public int EpisodeId { get; set; }
     public int? CaregiverId { get; set; }
     public int? AgencyId { get; set; }
+    public int? HospitalOrgId { get; set; }
+    public int? SourceInvoiceId { get; set; }
+    public CareMode ServiceMode { get; set; }
+    public decimal OrgCutPercent { get; set; }
+    public decimal OrgCutAmount { get; set; }
+    public decimal StaffShare { get; set; }
+    public decimal PlatformFeeAmount { get; set; }
     public string Number { get; set; } = string.Empty;
     public DateTime IssuedAt { get; set; } = DateTime.UtcNow;
     public DateTime PeriodStart { get; set; }

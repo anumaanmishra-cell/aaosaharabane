@@ -275,6 +275,21 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<string>("Pan")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("PayeeName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("PaymentNote")
+                        .HasMaxLength(240)
+                        .HasColumnType("nvarchar(240)");
+
+                    b.Property<string>("PaymentQrContentType")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PaymentQrKey")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
                     b.Property<string>("Pincode")
                         .HasMaxLength(6)
                         .HasColumnType("nvarchar(6)");
@@ -290,8 +305,16 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
+                    b.Property<decimal>("StaffCutPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
                     b.Property<int?>("StateId")
                         .HasColumnType("int");
+
+                    b.Property<string>("UpiId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.HasKey("Id");
 
@@ -859,6 +882,21 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<string>("Pan")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("PayeeName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("PaymentNote")
+                        .HasMaxLength(240)
+                        .HasColumnType("nvarchar(240)");
+
+                    b.Property<string>("PaymentQrContentType")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PaymentQrKey")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
                     b.Property<string>("Phone")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
@@ -884,6 +922,10 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("TwelveHourRate")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("UpiId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<string>("UserId")
                         .IsRequired()
@@ -1238,6 +1280,13 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("Address")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<decimal>("CgstPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
                     b.Property<string>("Cin")
                         .HasColumnType("nvarchar(max)");
 
@@ -1260,12 +1309,27 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<int?>("DistrictId")
                         .HasColumnType("int");
 
+                    b.Property<bool>("GstEnabled")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Gstin")
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("HouseNumber")
                         .HasMaxLength(40)
                         .HasColumnType("nvarchar(40)");
+
+                    b.Property<decimal>("IgstPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<bool>("InterState")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("InvoicePrefix")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
 
                     b.Property<string>("KycReason")
                         .HasColumnType("nvarchar(max)");
@@ -1295,12 +1359,46 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<string>("Pan")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("PayeeName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("PaymentNote")
+                        .HasMaxLength(240)
+                        .HasColumnType("nvarchar(240)");
+
+                    b.Property<string>("PaymentQrContentType")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PaymentQrKey")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
                     b.Property<string>("Pincode")
                         .HasMaxLength(6)
                         .HasColumnType("nvarchar(6)");
 
+                    b.Property<int?>("PlaceOfSupplyStateId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Sac")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<decimal>("SgstPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<decimal>("StaffCutPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
                     b.Property<int?>("StateId")
                         .HasColumnType("int");
+
+                    b.Property<string>("UpiId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.HasKey("Id");
 
@@ -1405,6 +1503,9 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int?>("HospitalOrgId")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("IgstSnapshot")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
@@ -1426,6 +1527,14 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 
+                    b.Property<decimal>("OrgCutAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("OrgCutPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
                     b.Property<string>("PanSnapshot")
                         .HasColumnType("nvarchar(max)");
 
@@ -1444,6 +1553,10 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<string>("PlaceOfSupplySnapshot")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<decimal>("PlatformFeeAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<decimal>("RateSnapshot")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -1452,9 +1565,19 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("ServiceMode")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("SgstSnapshot")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
+
+                    b.Property<int?>("SourceInvoiceId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("StaffShare")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<decimal>("SubTotal")
                         .HasPrecision(18, 2)

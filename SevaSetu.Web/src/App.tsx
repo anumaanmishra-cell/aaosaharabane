@@ -8,6 +8,7 @@ import { AdminHome, AdminKycPack } from "./pages/AdminKycPages";
 import { AdminAudit } from "./pages/AdminAuditPage";
 import { AgencyHome } from "./pages/agency/AgencyHome";
 import { GstForm } from "./pages/agency/GstForm";
+import { ChargesPage } from "./pages/ChargesPage";
 import { CaregiverHome } from "./pages/caregiver/CaregiverHome";
 import { CaregiverKyc } from "./pages/caregiver/CaregiverKyc";
 import { ElderHome } from "./pages/elder/ElderHome";
@@ -43,10 +44,11 @@ export default function App() {
             </Route>
           </Route>
           <Route element={<RequireRole role="Caregiver" />}>
-            <Route element={<RoleLayout title="Caregiver" links={[{ to: "/caregiver", label: "shifts" }, { to: "/caregiver/kyc", label: "kyc" }, { to: "/caregiver/inbox", label: "jobs" }, { to: "/caregiver/gst", label: "gst" }]} />}>
+            <Route element={<RoleLayout title="Caregiver" links={[{ to: "/caregiver", label: "shifts" }, { to: "/caregiver/kyc", label: "kyc" }, { to: "/caregiver/inbox", label: "jobs" }, { to: "/caregiver/charges", label: "charges" }, { to: "/caregiver/gst", label: "gst" }]} />}>
               <Route path="/caregiver" element={<CaregiverHome />} />
               <Route path="/caregiver/kyc" element={<CaregiverKyc />} />
               <Route path="/caregiver/inbox" element={<InboxPage />} />
+              <Route path="/caregiver/charges" element={<ChargesPage />} />
               <Route path="/caregiver/gst" element={<GstForm />} />
               <Route path="/caregiver/episodes/:id" element={<EpisodeDesk prefix="/caregiver" />} />
             </Route>
@@ -66,6 +68,7 @@ export default function App() {
                     { to: "/agency/feedback", label: "feedback" },
                     { to: "/agency/payments", label: "payments" },
                     { to: "/agency/verify", label: "orgKyc" },
+                    { to: "/agency/charges", label: "charges" },
                     { to: "/agency/gst", label: "gst" }
                   ]}
                 />
@@ -81,6 +84,7 @@ export default function App() {
               <Route path="/agency/feedback" element={<OrgFeedbackPage />} />
               <Route path="/agency/payments" element={<OrgPaymentsPage />} />
               <Route path="/agency/verify" element={<OrgVerifyPage />} />
+              <Route path="/agency/charges" element={<ChargesPage />} />
               <Route path="/agency/gst" element={<GstForm />} />
             </Route>
           </Route>
@@ -97,6 +101,8 @@ export default function App() {
                     { to: "/hospital/visits", label: "visits" },
                     { to: "/hospital/feedback", label: "feedback" },
                     { to: "/hospital/payments", label: "payments" },
+                    { to: "/hospital/charges", label: "charges" },
+                    { to: "/hospital/gst", label: "gst" },
                     { to: "/hospital/verify", label: "orgKyc" }
                   ]}
                 />
@@ -110,6 +116,8 @@ export default function App() {
               <Route path="/hospital/visits" element={<OrgVisitsPage />} />
               <Route path="/hospital/feedback" element={<OrgFeedbackPage />} />
               <Route path="/hospital/payments" element={<OrgPaymentsPage />} />
+              <Route path="/hospital/charges" element={<ChargesPage />} />
+              <Route path="/hospital/gst" element={<GstForm />} />
               <Route path="/hospital/verify" element={<OrgVerifyPage />} />
             </Route>
           </Route>

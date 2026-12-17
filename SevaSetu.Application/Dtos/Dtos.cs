@@ -88,7 +88,7 @@ public record ShareHospitalRequest(int ElderId, int HospitalId);
 public record HospitalPickDto(int Id, string Name, string City, KycStatus KycStatus);
 public record DeleteAccountRequest(bool Confirm);
 
-public record DirectoryCaregiverDto(int Id, string FullName, string City, CaregiverKind Kind, string Languages, string? Gender, decimal HourlyRate, decimal LiveInDayRate, bool LiveInOk, double? Rating, int? AgencyId, string? AgencyName, bool IdentityReviewed = false, bool CouncilListed = false, bool PoliceLetter = false);
+public record DirectoryCaregiverDto(int Id, string FullName, string City, CaregiverKind Kind, string Languages, string? Gender, decimal HourlyRate, decimal LiveInDayRate, bool LiveInOk, double? Rating, int? AgencyId, string? AgencyName, bool IdentityReviewed = false, bool CouncilListed = false, bool PoliceLetter = false, decimal TwelveHourRate = 0);
 public record DirectoryAgencyDto(int Id, string Name, string City, decimal HourlyRate, decimal LiveInDayRate, KycStatus KycStatus = KycStatus.Pending, bool GstOnFile = false);
 
 public record ElderDto(int Id, string FullName, int Age, string? Gender, string Address, string City, string? Conditions, string? Allergies, string? EmergencyContact, bool ConsentHealth, bool ConsentPhotos, string? Aadhaar = null, DateTime? AadhaarVerifiedAt = null, string? AadhaarVerifiedName = null);
@@ -111,7 +111,7 @@ public record VitalDto(int Id, DateTime LogDate, decimal? Systolic, decimal? Dia
 public record AdlDto(int Id, DateTime At, string Activity);
 public record MarDto(int Id, string Drug, string Dose, DateTime ScheduledAt, MarStatus Status, string? WitnessName);
 public record IncidentDto(int Id, IncidentKind Kind, string Note, DateTime At);
-public record InvoiceDto(int Id, string Number, decimal Total, decimal Tax, PaymentStatus PaymentStatus, PaymentMode? PaymentMode, bool GstEnabledSnapshot, DateTime IssuedAt, bool IsCommission, string? ElderName = null, string? FamilyName = null);
+public record InvoiceDto(int Id, string Number, decimal Total, decimal Tax, PaymentStatus PaymentStatus, PaymentMode? PaymentMode, bool GstEnabledSnapshot, DateTime IssuedAt, bool IsCommission, string? ElderName = null, string? FamilyName = null, decimal OrgCutPercent = 0, decimal OrgCutAmount = 0, decimal StaffShare = 0, decimal PlatformFeeAmount = 0, CareMode ServiceMode = CareMode.Hourly, bool HasPaymentQr = false, string? PayeeName = null, string? PayeeUpi = null, string? PaymentNote = null);
 public record HospitalPacketDto(string Diagnosis, string Meds, DateTime? FollowUpOn);
 public record BranchDto(int Id, string Name, string City);
 public record StaffDto(int Id, string FullName, CaregiverKind Kind, KycStatus KycStatus, string? Phone = null);
@@ -133,8 +133,14 @@ public record SaveVitalRequest(decimal? Systolic, decimal? Diastolic, decimal? P
 public record AddAdlRequest(string Activity);
 public record AddMarRequest(string Drug, string Dose, DateTime ScheduledAt, MarStatus Status, string? WitnessName);
 public record AddIncidentRequest(IncidentKind Kind, string Note);
-public record IssueInvoiceRequest(DateTime PeriodStart, DateTime PeriodEnd, decimal HoursOrDays, bool LiveIn);
+public record IssueInvoiceRequest(DateTime PeriodStart, DateTime PeriodEnd, decimal HoursOrDays, bool LiveIn, CareMode? Service = null);
 public record PayInvoiceRequest(PaymentMode Mode);
+public record ChargesDto(decimal HourlyRate, decimal TwelveHourRate, decimal LiveInDayRate);
+public record ChargesRequest(decimal HourlyRate, decimal TwelveHourRate, decimal LiveInDayRate);
+public record OrgCutDto(decimal StaffCutPercent);
+public record OrgCutRequest(decimal StaffCutPercent);
+public record PaymentDetailsDto(string? UpiId, string? PayeeName, string? Note, bool HasQr);
+public record PaymentDetailsRequest(string? UpiId, string? PayeeName, string? Note);
 public record UpdatePlanRequest(string PlanTemplate, string? PlanNotes);
 public record BlockCalendarRequest(DateTime StartAt, DateTime EndAt);
 public record ReplaceShiftRequest(int NewCaregiverId);

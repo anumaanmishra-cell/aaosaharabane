@@ -617,7 +617,8 @@ export function OrgPaymentsPage() {
                     {inv.number} · {inv.elderName ?? "Elder"} · {inv.familyName ?? "Family"}
                   </p>
                   <p className="text-xs text-slate-500">
-                    ₹{inv.total} · {inv.gstEnabledSnapshot ? "GST" : "simple bill"}
+                    ₹{inv.total} · {inv.isCommission ? "platform fee" : inv.gstEnabledSnapshot ? "GST" : "simple bill"}
+                    {!inv.isCommission && (inv.platformFeeAmount ?? 0) > 0 ? ` · staff ₹${inv.staffShare} · cut ₹${inv.orgCutAmount} · platform fee ₹${inv.platformFeeAmount}` : ""}
                   </p>
                 </div>
                 <Badge tone={inv.paymentStatus === 1 ? "emerald" : "amber"}>{inv.paymentStatus === 1 ? "Paid" : "Unpaid"}</Badge>

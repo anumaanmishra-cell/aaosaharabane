@@ -94,7 +94,7 @@ export function FamilySearch() {
           options={caregivers.map((c) => ({
             id: String(c.id),
             label: c.fullName,
-            hint: `${caregiverKind[c.kind] ?? ""} · ₹${c.hourlyRate}/hr · ${c.city}${c.identityReviewed ? " · ID reviewed" : ""}${c.councilListed ? " · council on file" : ""}${c.policeLetter ? " · police letter" : ""}`
+            hint: `${caregiverKind[c.kind] ?? ""} · ₹${c.hourlyRate}/hr · ₹${c.twelveHourRate ?? 0}/12h · ₹${c.liveInDayRate}/day · ${c.city}${c.identityReviewed ? " · ID reviewed" : ""}${c.councilListed ? " · council on file" : ""}${c.policeLetter ? " · police letter" : ""}`
           }))}
         />
         <div className="flex flex-wrap gap-2">

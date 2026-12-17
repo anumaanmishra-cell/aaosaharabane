@@ -41,6 +41,7 @@ const copy: Record<Lang, Record<string, string>> = {
     visits: "Visits",
     feedback: "Feedback",
     payments: "Payments",
+    charges: "Charges",
     orgKyc: "Org KYC",
     users: "Users"
   },
@@ -82,6 +83,7 @@ const copy: Record<Lang, Record<string, string>> = {
     visits: "विज़िट",
     feedback: "फीडबैक",
     payments: "पेमेंट",
+    charges: "शुल्क",
     orgKyc: "संस्था KYC",
     users: "यूज़र"
   }

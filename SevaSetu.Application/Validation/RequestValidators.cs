@@ -230,14 +230,40 @@ public class IssueInvoiceRequestValidator : AbstractValidator<IssueInvoiceReques
 {
     public IssueInvoiceRequestValidator()
     {
-        RuleFor(x => x.HoursOrDays).GreaterThan(0);
+        RuleFor(x => x.HoursOrDays).GreaterThan(0).LessThanOrEqualTo(10000);
         RuleFor(x => x.PeriodEnd).GreaterThanOrEqualTo(x => x.PeriodStart);
+        RuleFor(x => x.Service).IsInEnum().When(x => x.Service is not null);
     }
 }
 
 public class PayInvoiceRequestValidator : AbstractValidator<PayInvoiceRequest>
 {
     public PayInvoiceRequestValidator() => RuleFor(x => x.Mode).IsInEnum();
+}
+
+public class ChargesRequestValidator : AbstractValidator<ChargesRequest>
+{
+    public ChargesRequestValidator()
+    {
+        RuleFor(x => x.HourlyRate).GreaterThan(0).LessThanOrEqualTo(100000);
+        RuleFor(x => x.TwelveHourRate).GreaterThan(0).LessThanOrEqualTo(100000);
+        RuleFor(x => x.LiveInDayRate).GreaterThan(0).LessThanOrEqualTo(100000);
+    }
+}
+
+public class OrgCutRequestValidator : AbstractValidator<OrgCutRequest>
+{
+    public OrgCutRequestValidator() => RuleFor(x => x.StaffCutPercent).InclusiveBetween(10, 50);
+}
+
+public class PaymentDetailsRequestValidator : AbstractValidator<PaymentDetailsRequest>
+{
+    public PaymentDetailsRequestValidator()
+    {
+        RuleFor(x => x.UpiId).MaximumLength(100);
+        RuleFor(x => x.PayeeName).MaximumLength(120);
+        RuleFor(x => x.Note).MaximumLength(240);
+    }
 }
 
 public class UpdatePlanRequestValidator : AbstractValidator<UpdatePlanRequest>

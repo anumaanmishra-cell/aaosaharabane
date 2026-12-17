@@ -54,6 +54,7 @@ export interface DirectoryCaregiverDto {
   identityReviewed?: boolean;
   councilListed?: boolean;
   policeLetter?: boolean;
+  twelveHourRate?: number;
 }
 
 export interface DirectoryAgencyDto {
@@ -158,6 +159,15 @@ export interface InvoiceDto {
   isCommission: boolean;
   elderName?: string | null;
   familyName?: string | null;
+  orgCutPercent?: number;
+  orgCutAmount?: number;
+  staffShare?: number;
+  platformFeeAmount?: number;
+  serviceMode?: number;
+  hasPaymentQr?: boolean;
+  payeeName?: string | null;
+  payeeUpi?: string | null;
+  paymentNote?: string | null;
 }
 
 export interface KycDocDto {

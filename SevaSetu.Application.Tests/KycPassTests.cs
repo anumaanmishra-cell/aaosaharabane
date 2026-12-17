@@ -68,6 +68,27 @@ public class KycPassTests
     }
 
     [Fact]
+    public void A_staff_bill_keeps_the_organisation_cut_and_the_platform_fee()
+    {
+        var split = BillingService.SplitBill(1000, 20);
+
+        Assert.Equal(200, split.OrgCutAmount);
+        Assert.Equal(800, split.StaffShare);
+        Assert.Equal(100, split.PlatformFee);
+        Assert.Throws<AppException>(() => BillingService.RequireCut(5));
+    }
+
+    [Fact]
+    public void An_independent_bill_has_no_organisation_cut()
+    {
+        var split = BillingService.SplitBill(1000, 0);
+
+        Assert.Equal(0, split.OrgCutAmount);
+        Assert.Equal(1000, split.StaffShare);
+        Assert.Equal(100, split.PlatformFee);
+    }
+
+    [Fact]
     public void A_second_identity_file_replaces_the_previous_one_and_qualifications_do_not()
     {
         Assert.True(KycService.ReplacesPreviousFile("Pan"));

@@ -67,6 +67,10 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext, I
             e.Property(x => x.HourlyRate).HasPrecision(18, 2);
             e.Property(x => x.TwelveHourRate).HasPrecision(18, 2);
             e.Property(x => x.LiveInDayRate).HasPrecision(18, 2);
+            e.Property(x => x.UpiId).HasMaxLength(100);
+            e.Property(x => x.PayeeName).HasMaxLength(120);
+            e.Property(x => x.PaymentNote).HasMaxLength(240);
+            e.Property(x => x.PaymentQrKey).HasMaxLength(80);
             e.Property(x => x.CgstPercent).HasPrecision(5, 2);
             e.Property(x => x.SgstPercent).HasPrecision(5, 2);
             e.Property(x => x.IgstPercent).HasPrecision(5, 2);
@@ -77,13 +81,30 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext, I
         {
             e.Property(x => x.HourlyRate).HasPrecision(18, 2);
             e.Property(x => x.LiveInDayRate).HasPrecision(18, 2);
+            e.Property(x => x.StaffCutPercent).HasPrecision(5, 2);
+            e.Property(x => x.UpiId).HasMaxLength(100);
+            e.Property(x => x.PayeeName).HasMaxLength(120);
+            e.Property(x => x.PaymentNote).HasMaxLength(240);
+            e.Property(x => x.PaymentQrKey).HasMaxLength(80);
             e.Property(x => x.CgstPercent).HasPrecision(5, 2);
             e.Property(x => x.SgstPercent).HasPrecision(5, 2);
             e.Property(x => x.IgstPercent).HasPrecision(5, 2);
             e.Property(x => x.InvoicePrefix).HasMaxLength(8);
             OwnsAadhaar(e, "SignerAadhaar");
         });
-        builder.Entity<HospitalOrg>(e => OwnsAadhaar(e, "SignerAadhaar"));
+        builder.Entity<HospitalOrg>(e =>
+        {
+            OwnsAadhaar(e, "SignerAadhaar");
+            e.Property(x => x.CgstPercent).HasPrecision(5, 2);
+            e.Property(x => x.SgstPercent).HasPrecision(5, 2);
+            e.Property(x => x.IgstPercent).HasPrecision(5, 2);
+            e.Property(x => x.StaffCutPercent).HasPrecision(5, 2);
+            e.Property(x => x.InvoicePrefix).HasMaxLength(8);
+            e.Property(x => x.UpiId).HasMaxLength(100);
+            e.Property(x => x.PayeeName).HasMaxLength(120);
+            e.Property(x => x.PaymentNote).HasMaxLength(240);
+            e.Property(x => x.PaymentQrKey).HasMaxLength(80);
+        });
         builder.Entity<HospitalCoordinator>().HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId);
         builder.Entity<HospitalPacket>().HasOne(x => x.Episode).WithOne(e => e.HospitalPacket).HasForeignKey<HospitalPacket>(x => x.EpisodeId);
         builder.Entity<Visit>().HasOne(x => x.Shift).WithOne(s => s.Visit).HasForeignKey<Visit>(x => x.ShiftId)
@@ -119,6 +140,10 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext, I
             e.Property(x => x.Tax).HasPrecision(18, 2);
             e.Property(x => x.Total).HasPrecision(18, 2);
             e.Property(x => x.HoursOrDays).HasPrecision(18, 2);
+            e.Property(x => x.OrgCutPercent).HasPrecision(5, 2);
+            e.Property(x => x.OrgCutAmount).HasPrecision(18, 2);
+            e.Property(x => x.StaffShare).HasPrecision(18, 2);
+            e.Property(x => x.PlatformFeeAmount).HasPrecision(18, 2);
             e.Property(x => x.CgstSnapshot).HasPrecision(5, 2);
             e.Property(x => x.SgstSnapshot).HasPrecision(5, 2);
             e.Property(x => x.IgstSnapshot).HasPrecision(5, 2);
