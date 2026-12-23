@@ -29,7 +29,25 @@ export function cinRequired(entityType?: string | null) {
 }
 
 export function orgLocked(pack: OrgKycPackDto) {
-  return pack.status === 1 || (!!pack.submittedAt && pack.status === 0);
+  const status = Number(pack.status);
+  return status === 1 || (!!pack.submittedAt && status === 0);
+}
+
+function lockReason(pack: OrgKycPackDto) {
+  return Number(pack.status) === 1
+    ? "This organisation is passed. The application is read-only."
+    : "This application is submitted for review. Editing is locked until a Fail decision.";
+}
+
+function StageSave({ locked, busy, reason }: { locked: boolean; busy: boolean; reason: string }) {
+  return (
+    <div className="sticky bottom-16 z-10 -mx-5 mt-4 border-t border-slate-100 bg-white px-5 py-3 md:bottom-0">
+      <button type="submit" className={btnPrimary} disabled={locked || busy}>
+        {busy ? "Saving…" : "Save and continue"}
+      </button>
+      {locked && <p className="mt-2 text-xs text-slate-600">{reason} Save and continue is disabled.</p>}
+    </div>
+  );
 }
 
 export function orgSubmitBlockers(pack: OrgKycPackDto) {
@@ -99,7 +117,7 @@ export function OrgKycStages({ pack, onDone }: { pack: OrgKycPackDto; onDone: ()
     { id: "person", label: "Authorised person", done: person },
     { id: "services", label: "Services", done: services },
     { id: "documents", label: "Documents", done: documents },
-    { id: "review", label: "Review and submit", done: !!pack.submittedAt || pack.status === 1 }
+    { id: "review", label: "Review and submit", done: !!pack.submittedAt || Number(pack.status) === 1 }
   ];
   return (
     <div className="space-y-4">
@@ -117,9 +135,10 @@ export function OrgKycStages({ pack, onDone }: { pack: OrgKycPackDto; onDone: ()
         ))}
       </ol>
       {locked && (
-        <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
-          {pack.status === 1 ? "This organisation is passed. The application is read-only." : "This application is submitted for review. Editing is locked until a Fail decision."}
-        </p>
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <p className="font-medium">This application is read-only.</p>
+          <p className="mt-1">{lockReason(pack)} Dropdowns and Save and continue stay disabled until editing is allowed.</p>
+        </div>
       )}
       {active === "organisation" && <OrganisationStage pack={pack} locked={locked} onDone={done} />}
       {active === "person" && <PersonStage pack={pack} locked={locked} onDone={done} />}
@@ -169,22 +188,25 @@ function OrganisationStage({ pack, locked, onDone }: { pack: OrgKycPackDto; lock
       <p className="font-medium text-slate-800">Organisation details</p>
       <p className="mt-1 text-sm text-slate-500">These values must match the certificates you upload later.</p>
       {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
-      <form className="mt-3 space-y-2" onSubmit={save}>
+      <form className="mt-3 space-y-2 pb-4" onSubmit={save}>
         <input className={fieldClass} placeholder="Display name" value={name} onChange={(e) => setName(e.target.value)} required disabled={locked} />
         <input className={fieldClass} placeholder="Legal name" value={legalName} onChange={(e) => setLegalName(e.target.value)} required disabled={locked} />
-        <select className={fieldClass} value={entityType} onChange={(e) => setEntityType(e.target.value)} required disabled={locked}>
-          <option value="">Organisation type</option>
-          {entityTypes.map((t) => (
-            <option key={t.id} value={t.id}>{t.label}</option>
-          ))}
-        </select>
+        <label className="block text-sm font-medium text-slate-700">
+          Organisation type
+          <select className={`${fieldClass} mt-1 font-normal`} value={entityType} onChange={(e) => setEntityType(e.target.value)} required disabled={locked}>
+            <option value="">Select organisation type</option>
+            {entityTypes.map((t) => (
+              <option key={t.id} value={t.id}>{t.label}</option>
+            ))}
+          </select>
+        </label>
         <input className={fieldClass} placeholder="PAN" value={pan} onChange={(e) => setPan(e.target.value.toUpperCase())} maxLength={10} required disabled={locked} />
         <input className={fieldClass} placeholder="GSTIN" value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} maxLength={15} required disabled={locked} />
         <input className={fieldClass} placeholder={cinRequired(entityType) ? "CIN or LLPIN" : "CIN or LLPIN (optional)"} value={cin} onChange={(e) => setCin(e.target.value.toUpperCase())} required={cinRequired(entityType)} disabled={locked} />
-        <fieldset disabled={locked}>
+        <fieldset disabled={locked} className="disabled:opacity-100">
           <AddressFields value={address} onChange={setAddress} />
         </fieldset>
-        {!locked && <button className={btnPrimary} disabled={busy}>{busy ? "Saving…" : "Save and continue"}</button>}
+        <StageSave locked={locked} busy={busy} reason={lockReason(pack)} />
       </form>
     </Card>
   );
@@ -216,12 +238,12 @@ function PersonStage({ pack, locked, onDone }: { pack: OrgKycPackDto; locked: bo
         <p className="font-medium text-slate-800">Authorised person</p>
         <p className="mt-1 text-sm text-slate-500">The person who can sign for this hospital or agency.</p>
         {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
-        <form className="mt-3 space-y-2" onSubmit={save}>
+        <form className="mt-3 space-y-2 pb-4" onSubmit={save}>
           <input className={fieldClass} placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} required disabled={locked} />
           <input className={fieldClass} placeholder="Designation" value={designation} onChange={(e) => setDesignation(e.target.value)} required disabled={locked} />
           <input className={fieldClass} placeholder="Mobile" value={mobile} onChange={(e) => setMobile(e.target.value)} required disabled={locked} />
           <input className={fieldClass} placeholder="Official email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required disabled={locked} />
-          {!locked && <button className={btnPrimary} disabled={busy}>{busy ? "Saving…" : "Save and continue"}</button>}
+          <StageSave locked={locked} busy={busy} reason={lockReason(pack)} />
         </form>
       </Card>
       {!locked && (
@@ -264,7 +286,7 @@ function ServicesStage({ pack, locked, onDone }: { pack: OrgKycPackDto; locked: 
       <p className="font-medium text-slate-800">Services</p>
       <p className="mt-1 text-sm text-slate-500">Say whether this organisation provides clinical nursing, then save.</p>
       {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
-      <form className="mt-3 space-y-2" onSubmit={save}>
+      <form className="mt-3 space-y-2 pb-4" onSubmit={save}>
         <label className="flex items-start gap-2 text-sm text-slate-700">
           <input type="checkbox" checked={claims} onChange={(e) => setClaims(e.target.checked)} disabled={locked} />
           This organisation provides clinical nursing
@@ -276,7 +298,7 @@ function ServicesStage({ pack, locked, onDone }: { pack: OrgKycPackDto; locked: 
             <input className={fieldClass} type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} required disabled={locked} />
           </>
         )}
-        {!locked && <button className={btnPrimary} disabled={busy}>{busy ? "Saving…" : "Save and continue"}</button>}
+        <StageSave locked={locked} busy={busy} reason={lockReason(pack)} />
       </form>
     </Card>
   );
@@ -450,12 +472,13 @@ function ReviewStage({ pack, locked, onDone }: { pack: OrgKycPackDto; locked: bo
           </ul>
         </div>
       )}
-      {pack.submittedAt && pack.status === 0 && <p className="mt-3 text-sm text-slate-700">Submitted on {pack.submittedAt.slice(0, 10)}. Waiting for review.</p>}
-      {!locked && (
-        <button type="button" className={`${btnPrimary} mt-3`} disabled={busy || blocks.length > 0} onClick={submit}>
+      {pack.submittedAt && Number(pack.status) === 0 && <p className="mt-3 text-sm text-slate-700">Submitted on {pack.submittedAt.slice(0, 10)}. Waiting for review.</p>}
+      <div className="sticky bottom-16 z-10 -mx-5 mt-4 border-t border-slate-100 bg-white px-5 py-3 md:bottom-0">
+        <button type="button" className={btnPrimary} disabled={locked || busy || blocks.length > 0} onClick={submit}>
           {busy ? "Submitting…" : "Submit for review"}
         </button>
-      )}
+        {locked && <p className="mt-2 text-xs text-slate-600">{lockReason(pack)} Submit for review is disabled.</p>}
+      </div>
     </Card>
   );
 }

@@ -62,28 +62,37 @@ export default function AddressFields({ value, onChange }: { value: AddressValue
     api.get<GeoItem[]>("/geo/districts", { params: { stateId: value.stateId } }).then((r) => setDistricts(r.data)).catch(() => setDistricts([]));
   }, [value.stateId]);
 
-  const field = "w-full rounded-lg border px-3 py-2";
+  const field = "w-full rounded-lg border px-3 py-2 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500";
 
   return (
     <div className="space-y-3">
-      <select className={field} value={value.countryId || ""} required onChange={(e) => onChange({ ...value, countryId: Number(e.target.value), stateId: 0, districtId: 0 })}>
-        <option value="">Country</option>
-        {countries.map((c) => (
-          <option key={c.id} value={c.id}>{c.name}</option>
-        ))}
-      </select>
-      <select className={field} value={value.stateId || ""} required onChange={(e) => onChange({ ...value, stateId: Number(e.target.value), districtId: 0 })}>
-        <option value="">State</option>
-        {states.map((s) => (
-          <option key={s.id} value={s.id}>{s.name}</option>
-        ))}
-      </select>
-      <select className={field} value={value.districtId || ""} required onChange={(e) => onChange({ ...value, districtId: Number(e.target.value) })}>
-        <option value="">District</option>
-        {districts.map((d) => (
-          <option key={d.id} value={d.id}>{d.name}</option>
-        ))}
-      </select>
+      <label className="block text-sm font-medium text-slate-700">
+        Country
+        <select className={`${field} mt-1 font-normal`} value={value.countryId || ""} required onChange={(e) => onChange({ ...value, countryId: Number(e.target.value), stateId: 0, districtId: 0 })}>
+          <option value="">Country</option>
+          {countries.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+      </label>
+      <label className="block text-sm font-medium text-slate-700">
+        State
+        <select className={`${field} mt-1 font-normal`} value={value.stateId || ""} required disabled={!value.countryId} onChange={(e) => onChange({ ...value, stateId: Number(e.target.value), districtId: 0 })}>
+          <option value="">State</option>
+          {states.map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))}
+        </select>
+      </label>
+      <label className="block text-sm font-medium text-slate-700">
+        District
+        <select className={`${field} mt-1 font-normal`} value={value.districtId || ""} required disabled={!value.stateId} onChange={(e) => onChange({ ...value, districtId: Number(e.target.value) })}>
+          <option value="">District</option>
+          {districts.map((d) => (
+            <option key={d.id} value={d.id}>{d.name}</option>
+          ))}
+        </select>
+      </label>
       <input className={field} placeholder="City" value={value.city} required onChange={(e) => onChange({ ...value, city: e.target.value })} />
       <input className={field} placeholder="Pincode" value={value.pincode} required inputMode="numeric" maxLength={6} onChange={(e) => onChange({ ...value, pincode: e.target.value })} />
       <input className={field} placeholder="House number" value={value.houseNumber} required onChange={(e) => onChange({ ...value, houseNumber: e.target.value })} />
