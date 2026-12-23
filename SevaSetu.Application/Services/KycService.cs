@@ -12,14 +12,16 @@ public class KycService
     private readonly UserManager<ApplicationUser> _users;
     private readonly IPhotoStore _photos;
     private readonly IIdentityCheck _identity;
+    private readonly LookupService _lookup;
 
-    public KycService(IKycStore db, CareAccess access, UserManager<ApplicationUser> users, IPhotoStore photos, IIdentityCheck identity)
+    public KycService(IKycStore db, CareAccess access, UserManager<ApplicationUser> users, IPhotoStore photos, IIdentityCheck identity, LookupService lookup)
     {
         _db = db;
         _access = access;
         _users = users;
         _photos = photos;
         _identity = identity;
+        _lookup = lookup;
     }
 
     public async Task SetKycAsync(int caregiverId, KycDecisionRequest req, CancellationToken ct)
@@ -115,6 +117,7 @@ public class KycService
         {
             "image/png" => ".png",
             "image/webp" => ".webp",
+            "application/pdf" => ".pdf",
             _ => ".jpg"
         };
         var label = string.IsNullOrWhiteSpace(row.Label) ? row.Kind : row.Label;
@@ -266,16 +269,65 @@ public class KycService
             throw new AppException("Pass is blocked until a work record is saved and confirmed to match the document.");
     }
 
-    public static void AssertPassOrg(bool claimsClinical, string? licenceNo, IEnumerable<OrgDocument> documents)
+    public static void AssertSubmitOrg(OrgKycCheck check)
     {
-        if (!documents.Any(d => d.Kind == "Gst" && d.DetailsMatch))
-            throw new AppException("Pass is blocked until the GST certificate is uploaded and confirmed to match the GSTIN.");
-        if (!claimsClinical) return;
-        if (string.IsNullOrWhiteSpace(licenceNo))
-            throw new AppException("Pass is blocked until the clinical establishment or nursing-home licence number is on the profile.");
-        if (!documents.Any(d => d.Kind == "Clinical" && d.DetailsMatch))
-            throw new AppException("Pass is blocked until the clinical establishment certificate is uploaded and confirmed to match the licence.");
+        var blocks = OrgSubmitBlockers(check);
+        if (blocks.Count > 0)
+            throw new AppException(blocks[0]);
     }
+
+    public static void AssertPassOrg(OrgKycCheck check)
+    {
+        if (check.RequireSubmit && check.SubmittedAt is null)
+            throw new AppException("Pass is blocked until the organisation submits the application.");
+        AssertSubmitOrg(check);
+    }
+
+    public static List<string> OrgSubmitBlockers(OrgKycCheck check)
+    {
+        var blocks = new List<string>();
+        if (string.IsNullOrWhiteSpace(check.Name)) blocks.Add("Save the organisation name.");
+        if (string.IsNullOrWhiteSpace(check.LegalName)) blocks.Add("Save the legal name.");
+        if (string.IsNullOrWhiteSpace(check.EntityType)) blocks.Add("Save the organisation type.");
+        if (string.IsNullOrWhiteSpace(check.Pan)) blocks.Add("Save the PAN.");
+        if (string.IsNullOrWhiteSpace(check.Gstin)) blocks.Add("GSTIN is required before Pass.");
+        if (LookupService.CinRequired(check.EntityType) && string.IsNullOrWhiteSpace(check.Cin))
+            blocks.Add("Save the CIN or LLPIN.");
+        if (string.IsNullOrWhiteSpace(check.Pincode) || string.IsNullOrWhiteSpace(check.Line1))
+            blocks.Add("Save the registered address.");
+        if (string.IsNullOrWhiteSpace(check.AuthorisedPersonName) || string.IsNullOrWhiteSpace(check.AuthorisedPersonDesignation)
+            || string.IsNullOrWhiteSpace(check.AuthorisedPersonMobile) || string.IsNullOrWhiteSpace(check.AuthorisedPersonEmail))
+            blocks.Add("Save the authorised person details.");
+        if (check.ServicesSavedAt is null)
+            blocks.Add("Save the services stage.");
+        if (check.ClaimsClinicalNursing)
+        {
+            if (string.IsNullOrWhiteSpace(check.LicenceNo))
+                blocks.Add("Pass is blocked until the clinical establishment or nursing-home licence number is on the profile.");
+            if (string.IsNullOrWhiteSpace(check.LicenceAuthority))
+                blocks.Add("Save the licence issuing authority.");
+            if (check.LicenceExpiry is null || check.LicenceExpiry.Value.Date < DateTime.UtcNow.Date)
+                blocks.Add("Save a current clinical licence expiry.");
+        }
+        var docs = LatestOrgDocs(check.Documents);
+        if (!docs.Any(d => d.Kind == "Gst" && d.DetailsMatch))
+            blocks.Add("Pass is blocked until the GST certificate is uploaded and confirmed to match the GSTIN.");
+        if (!docs.Any(d => d.Kind == "Pan" && d.DetailsMatch))
+            blocks.Add("Upload the PAN card and confirm it matches the PAN.");
+        if (LookupService.CinRequired(check.EntityType))
+        {
+            if (!docs.Any(d => d.Kind == "Cin" && d.DetailsMatch))
+                blocks.Add("Upload the CIN certificate and confirm it matches the CIN.");
+        }
+        else if (!docs.Any(d => d.Kind == "Shop" && d.DetailsMatch))
+            blocks.Add("Upload the shop or establishment certificate and confirm it matches.");
+        if (check.ClaimsClinicalNursing && !docs.Any(d => d.Kind == "Clinical" && d.DetailsMatch))
+            blocks.Add("Pass is blocked until the clinical establishment certificate is uploaded and confirmed to match the licence.");
+        return blocks;
+    }
+
+    public static List<OrgDocument> LatestOrgDocs(IEnumerable<OrgDocument> documents) =>
+        documents.GroupBy(d => d.Kind).Select(g => g.OrderByDescending(d => d.Id).First()).ToList();
 
     public static AdminKycPackDto MapKycPack(CaregiverProfile cg, List<KycDocDto> docs) =>
         new(
@@ -352,12 +404,16 @@ public class KycService
         take = Math.Clamp(take, 1, 100);
         skip = Math.Max(0, skip);
         var agencies = await _db.Agencies.AsNoTracking()
-            .Select(a => new OrgKycQueueDto("agency", a.Id, a.Name, a.City, a.KycStatus, a.Documents.Count()))
+            .Select(a => new OrgKycQueueDto("agency", a.Id, a.Name, a.City, a.KycStatus, a.Documents.Count(), a.SubmittedAt))
             .ToListAsync(ct);
         var hospitals = await _db.Hospitals.AsNoTracking()
-            .Select(h => new OrgKycQueueDto("hospital", h.Id, h.Name, h.City, h.KycStatus, h.Documents.Count()))
+            .Select(h => new OrgKycQueueDto("hospital", h.Id, h.Name, h.City, h.KycStatus, h.Documents.Count(), h.SubmittedAt))
             .ToListAsync(ct);
-        return agencies.Concat(hospitals).OrderBy(o => o.Status).ThenBy(o => o.Name).Skip(skip).Take(take).ToList();
+        return agencies.Concat(hospitals)
+            .OrderBy(o => o.Status)
+            .ThenByDescending(o => o.SubmittedAt != null)
+            .ThenBy(o => o.Name)
+            .Skip(skip).Take(take).ToList();
     }
 
     public async Task<OrgKycPackDto> OrgKycPackAsync(string kind, int id, CancellationToken ct)
@@ -366,12 +422,14 @@ public class KycService
         OrgKycPackDto pack;
         if (kind == "agency")
         {
-            var a = await _db.Agencies.Include(x => x.Documents).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
+            var a = await _db.Agencies.Include(x => x.Documents).Include(x => x.Country).Include(x => x.State).Include(x => x.District)
+                .FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
             pack = MapOrg("agency", a);
         }
         else
         {
-            var h = await _db.Hospitals.Include(x => x.Documents).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
+            var h = await _db.Hospitals.Include(x => x.Documents).Include(x => x.Country).Include(x => x.State).Include(x => x.District)
+                .FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
             pack = MapOrg("hospital", h);
         }
         var staffQuery = kind == "agency"
@@ -392,18 +450,18 @@ public class KycService
         if (kind == "agency")
         {
             var a = await _db.Agencies.Include(x => x.Documents).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
-            if (req.Status == KycStatus.Passed && string.IsNullOrWhiteSpace(a.Gstin)) throw new AppException("GSTIN is required before Pass.");
-            if (req.Status == KycStatus.Passed) AssertPassOrg(a.ClaimsClinicalNursing, a.ClinicalLicenceNo, a.Documents);
+            if (req.Status == KycStatus.Passed) AssertPassOrg(CheckOf(a) with { RequireSubmit = true });
             a.KycStatus = req.Status;
             a.KycReason = req.Status == KycStatus.Failed ? req.Reason!.Trim() : null;
+            if (req.Status == KycStatus.Failed) a.SubmittedAt = null;
         }
         else
         {
             var h = await _db.Hospitals.Include(x => x.Documents).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
-            if (req.Status == KycStatus.Passed && string.IsNullOrWhiteSpace(h.Gstin)) throw new AppException("GSTIN is required before Pass.");
-            if (req.Status == KycStatus.Passed) AssertPassOrg(h.ClaimsClinicalNursing, h.ClinicalLicenceNo, h.Documents);
+            if (req.Status == KycStatus.Passed) AssertPassOrg(CheckOf(h) with { RequireSubmit = true });
             h.KycStatus = req.Status;
             h.KycReason = req.Status == KycStatus.Failed ? req.Reason!.Trim() : null;
+            if (req.Status == KycStatus.Failed) h.SubmittedAt = null;
         }
         await _db.SaveChangesAsync(ct);
         await _access.AuditAsync(req.Status == KycStatus.Passed ? "org.verify.pass" : "org.verify.fail", null, ct);
@@ -428,19 +486,31 @@ public class KycService
         else if (_access.Current.Role == AppRoles.HospitalCoordinator)
             hospitalId = (await _access.RequireHospitalAsync(ct)).HospitalOrgId;
         else throw new AppException("Agency or hospital login required.", 403);
-        var (key, storedType) = await _photos.SaveAsync(content, ct);
-        _db.OrgDocuments.Add(new OrgDocument { AgencyId = agencyId, HospitalOrgId = hospitalId, Kind = norm, Label = label, BlobKey = key, ContentType = storedType });
+        List<OrgDocument> previous;
         if (agencyId is int aid)
         {
             var a = await _db.Agencies.FirstAsync(x => x.Id == aid, ct);
-            if (a.KycStatus == KycStatus.Failed) { a.KycStatus = KycStatus.Pending; a.KycReason = null; }
+            RequireOrgOpen(a.KycStatus, a.SubmittedAt);
+            previous = await _db.OrgDocuments.Where(d => d.AgencyId == aid && d.Kind == norm).ToListAsync(ct);
+            Reopen(a);
         }
-        if (hospitalId is int hid)
+        else
         {
-            var h = await _db.Hospitals.FirstAsync(x => x.Id == hid, ct);
-            if (h.KycStatus == KycStatus.Failed) { h.KycStatus = KycStatus.Pending; h.KycReason = null; }
+            var h = await _db.Hospitals.FirstAsync(x => x.Id == hospitalId, ct);
+            RequireOrgOpen(h.KycStatus, h.SubmittedAt);
+            previous = await _db.OrgDocuments.Where(d => d.HospitalOrgId == hospitalId && d.Kind == norm).ToListAsync(ct);
+            Reopen(h);
         }
+        var (key, storedType) = await _photos.SaveAsync(content, ct, allowPdf: true);
+        foreach (var row in previous)
+            _db.OrgDocuments.Remove(row);
+        _db.OrgDocuments.Add(new OrgDocument { AgencyId = agencyId, HospitalOrgId = hospitalId, Kind = norm, Label = label, BlobKey = key, ContentType = storedType });
         await _db.SaveChangesAsync(ct);
+        foreach (var row in previous)
+        {
+            if (!string.IsNullOrEmpty(row.BlobKey))
+                await _photos.DeleteAsync(row.BlobKey, ct);
+        }
     }
 
     public async Task<(Stream Content, string ContentType, string FileName)> OpenOrgDocumentAsync(int id, CancellationToken ct)
@@ -462,7 +532,14 @@ public class KycService
         var file = await _photos.OpenAsync(row.BlobKey, ct) ?? throw new AppException("File is missing.", 404);
         _db.DataAccessLogs.Add(new DataAccessLog { UserId = _access.RequireUser(), Action = "org.doc.open", Detail = $"doc:{id}" });
         await _db.SaveChangesAsync(ct);
-        return (file.Content, file.ContentType, $"{row.Kind}.jpg");
+        var ext = file.ContentType switch
+        {
+            "image/png" => ".png",
+            "image/webp" => ".webp",
+            "application/pdf" => ".pdf",
+            _ => ".jpg"
+        };
+        return (file.Content, file.ContentType, $"{row.Kind}{ext}");
     }
 
     public async Task<OrgKycPackDto> MyOrgKycAsync(CancellationToken ct)
@@ -470,12 +547,16 @@ public class KycService
         if (_access.Current.Role == AppRoles.AgencyAdmin)
         {
             var a = await _access.RequireAgencyAsync(ct);
-            a = await _db.Agencies.Include(x => x.Documents).FirstAsync(x => x.Id == a.Id, ct);
-            return MapOrg("agency", a);
+            a = await _db.Agencies.Include(x => x.Documents).Include(x => x.Country).Include(x => x.State).Include(x => x.District)
+                .FirstAsync(x => x.Id == a.Id, ct);
+            var agencyUser = await _users.FindByIdAsync(_access.RequireUser());
+            return MapOrg("agency", a) with { ContactName = agencyUser?.FullName, ContactPhone = agencyUser?.PhoneNumber };
         }
         var h = await _access.RequireHospitalAsync(ct);
-        var org = await _db.Hospitals.Include(x => x.Documents).FirstAsync(x => x.Id == h.HospitalOrgId, ct);
-        return MapOrg("hospital", org);
+        var org = await _db.Hospitals.Include(x => x.Documents).Include(x => x.Country).Include(x => x.State).Include(x => x.District)
+            .FirstAsync(x => x.Id == h.HospitalOrgId, ct);
+        var hospitalUser = await _users.FindByIdAsync(_access.RequireUser());
+        return MapOrg("hospital", org) with { ContactName = hospitalUser?.FullName, ContactPhone = h.Phone };
     }
 
     public async Task<AadhaarCheckDto> SubmitOfflineKycAsync(byte[] payload, string? shareCode, CancellationToken ct)
@@ -496,12 +577,14 @@ public class KycService
         else if (_access.Current.Role == AppRoles.AgencyAdmin)
         {
             var agency = await _access.RequireAgencyAsync(ct);
+            RequireOrgOpen(agency.KycStatus, agency.SubmittedAt);
             agency.Aadhaar.Stamp(result.Last4, result.ReferenceId, result.Name, now, _identity.Source);
             Reopen(agency);
         }
         else if (_access.Current.Role == AppRoles.HospitalCoordinator)
         {
             var hospital = (await _access.RequireHospitalAsync(ct)).Hospital;
+            RequireOrgOpen(hospital.KycStatus, hospital.SubmittedAt);
             hospital.Aadhaar.Stamp(result.Last4, result.ReferenceId, result.Name, now, _identity.Source);
             Reopen(hospital);
         }
@@ -679,26 +762,30 @@ public class KycService
 
     public async Task<OrgKycPackDto> UpdateOrgLicenceAsync(OrgLicenceRequest req, CancellationToken ct)
     {
-        var licence = LookupService.RequireClinicalLicence(req.ClaimsClinicalNursing, req.ClinicalLicenceNo, req.ClinicalLicenceAuthority);
+        var licence = LookupService.RequireClinicalLicence(req.ClaimsClinicalNursing, req.ClinicalLicenceNo, req.ClinicalLicenceAuthority, req.ClinicalLicenceExpiry, requireExpiry: true);
         if (_access.Current.Role == AppRoles.AgencyAdmin)
         {
             var agency = await _access.RequireAgencyAsync(ct);
+            RequireOrgOpen(agency.KycStatus, agency.SubmittedAt);
             agency.ClaimsClinicalNursing = req.ClaimsClinicalNursing;
             agency.ClinicalLicenceNo = licence.Number;
             agency.ClinicalLicenceAuthority = licence.Authority;
+            agency.ClinicalLicenceExpiry = licence.Expiry;
+            agency.ServicesSavedAt = DateTime.UtcNow;
             Reopen(agency);
             await _db.SaveChangesAsync(ct);
-            agency = await _db.Agencies.Include(x => x.Documents).FirstAsync(x => x.Id == agency.Id, ct);
-            return MapOrg("agency", agency);
+            return await MyOrgKycAsync(ct);
         }
         var hospital = (await _access.RequireHospitalAsync(ct)).Hospital;
+        RequireOrgOpen(hospital.KycStatus, hospital.SubmittedAt);
         hospital.ClaimsClinicalNursing = req.ClaimsClinicalNursing;
         hospital.ClinicalLicenceNo = licence.Number;
         hospital.ClinicalLicenceAuthority = licence.Authority;
+        hospital.ClinicalLicenceExpiry = licence.Expiry;
+        hospital.ServicesSavedAt = DateTime.UtcNow;
         Reopen(hospital);
         await _db.SaveChangesAsync(ct);
-        hospital = await _db.Hospitals.Include(x => x.Documents).FirstAsync(x => x.Id == hospital.Id, ct);
-        return MapOrg("hospital", hospital);
+        return await MyOrgKycAsync(ct);
     }
 
     public async Task ConfirmOrgDocumentAsync(int id, CancellationToken ct)
@@ -709,6 +796,7 @@ public class KycService
         {
             var agency = await _access.RequireAgencyAsync(ct);
             if (row.AgencyId != agency.Id) throw new AppException("Document not found.", 404);
+            RequireOrgOpen(agency.KycStatus, agency.SubmittedAt);
             row.DetailsMatch = true;
             Reopen(agency);
         }
@@ -716,6 +804,7 @@ public class KycService
         {
             var hospital = (await _access.RequireHospitalAsync(ct)).Hospital;
             if (row.HospitalOrgId != hospital.Id) throw new AppException("Document not found.", 404);
+            RequireOrgOpen(hospital.KycStatus, hospital.SubmittedAt);
             row.DetailsMatch = true;
             Reopen(hospital);
         }
@@ -813,13 +902,183 @@ public class KycService
         row.KycReason = null;
     }
 
+    public async Task<OrgKycPackDto> UpdateOrgProfileAsync(OrgProfileRequest req, CancellationToken ct)
+    {
+        var entity = LookupService.RequireEntityType(req.EntityType);
+        var pan = LookupService.RequirePan(req.Pan);
+        var gstin = LookupService.RequireGstin(req.Gstin);
+        var cin = LookupService.RequireCin(entity, req.Cin);
+        var name = LookupService.RequirePersonName(req.Name, "organisation name");
+        var legal = LookupService.RequirePersonName(req.LegalName, "legal name");
+        var addr = await _lookup.ResolveAddressAsync(req.Address, ct);
+        var line = LookupService.FormatLine(addr);
+        if (_access.Current.Role == AppRoles.AgencyAdmin)
+        {
+            var agency = await _access.RequireAgencyAsync(ct);
+            RequireOrgOpen(agency.KycStatus, agency.SubmittedAt);
+            agency.Name = name;
+            agency.LegalName = legal;
+            agency.EntityType = entity;
+            agency.Pan = pan;
+            agency.Gstin = gstin;
+            agency.Cin = cin;
+            agency.Address = line;
+            ApplyAddress(agency, addr);
+            Reopen(agency);
+            await _db.SaveChangesAsync(ct);
+            return await MyOrgKycAsync(ct);
+        }
+        var hospital = (await _access.RequireHospitalAsync(ct)).Hospital;
+        RequireOrgOpen(hospital.KycStatus, hospital.SubmittedAt);
+        hospital.Name = name;
+        hospital.LegalName = legal;
+        hospital.EntityType = entity;
+        hospital.Pan = pan;
+        hospital.Gstin = gstin;
+        hospital.Cin = cin;
+        hospital.Address = line;
+        ApplyAddress(hospital, addr);
+        Reopen(hospital);
+        await _db.SaveChangesAsync(ct);
+        return await MyOrgKycAsync(ct);
+    }
+
+    public async Task<OrgKycPackDto> UpdateOrgAuthorisedPersonAsync(OrgAuthorisedPersonRequest req, CancellationToken ct)
+    {
+        var name = LookupService.RequirePersonName(req.Name, "authorised person name");
+        var designation = LookupService.RequirePersonName(req.Designation, "designation");
+        var mobile = LookupService.RequireMobile(req.Mobile);
+        var email = LookupService.RequireEmail(req.Email);
+        if (_access.Current.Role == AppRoles.AgencyAdmin)
+        {
+            var agency = await _access.RequireAgencyAsync(ct);
+            RequireOrgOpen(agency.KycStatus, agency.SubmittedAt);
+            agency.AuthorisedPersonName = name;
+            agency.AuthorisedPersonDesignation = designation;
+            agency.AuthorisedPersonMobile = mobile;
+            agency.AuthorisedPersonEmail = email;
+            Reopen(agency);
+            await _db.SaveChangesAsync(ct);
+            return await MyOrgKycAsync(ct);
+        }
+        var hospital = (await _access.RequireHospitalAsync(ct)).Hospital;
+        RequireOrgOpen(hospital.KycStatus, hospital.SubmittedAt);
+        hospital.AuthorisedPersonName = name;
+        hospital.AuthorisedPersonDesignation = designation;
+        hospital.AuthorisedPersonMobile = mobile;
+        hospital.AuthorisedPersonEmail = email;
+        Reopen(hospital);
+        await _db.SaveChangesAsync(ct);
+        return await MyOrgKycAsync(ct);
+    }
+
+    public async Task<OrgKycPackDto> SubmitOrgKycAsync(CancellationToken ct)
+    {
+        if (_access.Current.Role == AppRoles.AgencyAdmin)
+        {
+            var agency = await _access.RequireAgencyAsync(ct);
+            agency = await _db.Agencies.Include(x => x.Documents).FirstAsync(x => x.Id == agency.Id, ct);
+            RequireOrgOpen(agency.KycStatus, agency.SubmittedAt);
+            AssertSubmitOrg(CheckOf(agency));
+            agency.SubmittedAt = DateTime.UtcNow;
+            agency.KycStatus = KycStatus.Pending;
+            agency.KycReason = null;
+            await _db.SaveChangesAsync(ct);
+            await _access.AuditAsync("org.kyc.submit", null, ct);
+            return await MyOrgKycAsync(ct);
+        }
+        var hospital = (await _access.RequireHospitalAsync(ct)).Hospital;
+        hospital = await _db.Hospitals.Include(x => x.Documents).FirstAsync(x => x.Id == hospital.Id, ct);
+        RequireOrgOpen(hospital.KycStatus, hospital.SubmittedAt);
+        AssertSubmitOrg(CheckOf(hospital));
+        hospital.SubmittedAt = DateTime.UtcNow;
+        hospital.KycStatus = KycStatus.Pending;
+        hospital.KycReason = null;
+        await _db.SaveChangesAsync(ct);
+        await _access.AuditAsync("org.kyc.submit", null, ct);
+        return await MyOrgKycAsync(ct);
+    }
+
+    public static void ReopenOrgIfTaxChanged(Agency row, string? gstin, string? pan)
+    {
+        if (SameTax(row.Gstin, gstin) && SameTax(row.Pan, pan)) return;
+        if (row.SubmittedAt is null && row.KycStatus != KycStatus.Passed) return;
+        row.KycStatus = KycStatus.Pending;
+        row.KycReason = null;
+        row.SubmittedAt = null;
+    }
+
+    public static void ReopenOrgIfTaxChanged(HospitalOrg row, string? gstin, string? pan)
+    {
+        if (SameTax(row.Gstin, gstin) && SameTax(row.Pan, pan)) return;
+        if (row.SubmittedAt is null && row.KycStatus != KycStatus.Passed) return;
+        row.KycStatus = KycStatus.Pending;
+        row.KycReason = null;
+        row.SubmittedAt = null;
+    }
+
+    static bool SameTax(string? left, string? right) =>
+        string.Equals((left ?? "").Trim(), (right ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
+
+    static void RequireOrgOpen(KycStatus status, DateTime? submittedAt)
+    {
+        if (status == KycStatus.Passed)
+            throw new AppException("This organisation is already passed.");
+        if (submittedAt is not null && status == KycStatus.Pending)
+            throw new AppException("This application is submitted for review.");
+    }
+
+    static void ApplyAddress(IHasPostalAddress target, ResolvedAddress addr)
+    {
+        target.City = addr.City;
+        target.CountryId = addr.CountryId;
+        target.StateId = addr.StateId;
+        target.DistrictId = addr.DistrictId;
+        target.Pincode = addr.Pincode;
+        target.HouseNumber = addr.HouseNumber;
+        target.Line1 = addr.Line1;
+        target.Line2 = addr.Line2;
+        target.Nearby = addr.Nearby;
+    }
+
+    static OrgKycCheck CheckOf(Agency row) =>
+        new(row.Name, row.LegalName, row.EntityType, row.Pan, row.Gstin, row.Cin, row.Pincode, row.Line1,
+            row.AuthorisedPersonName, row.AuthorisedPersonDesignation, row.AuthorisedPersonMobile, row.AuthorisedPersonEmail,
+            row.ClaimsClinicalNursing, row.ClinicalLicenceNo, row.ClinicalLicenceAuthority, row.ClinicalLicenceExpiry,
+            row.ServicesSavedAt, row.Documents, row.SubmittedAt);
+
+    static OrgKycCheck CheckOf(HospitalOrg row) =>
+        new(row.Name, row.LegalName, row.EntityType, row.Pan, row.Gstin, row.Cin, row.Pincode, row.Line1,
+            row.AuthorisedPersonName, row.AuthorisedPersonDesignation, row.AuthorisedPersonMobile, row.AuthorisedPersonEmail,
+            row.ClaimsClinicalNursing, row.ClinicalLicenceNo, row.ClinicalLicenceAuthority, row.ClinicalLicenceExpiry,
+            row.ServicesSavedAt, row.Documents, row.SubmittedAt);
+
+    static List<KycDocDto> MapOrgDocs(IEnumerable<OrgDocument> documents) =>
+        LatestOrgDocs(documents).Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType, d.DetailsMatch)).ToList();
+
     static OrgKycPackDto MapOrg(string kind, Agency row) =>
         new(kind, row.Id, row.Name, row.LegalName, row.Pan, row.Gstin, row.Cin, row.ClaimsClinicalNursing, row.KycStatus, row.KycReason,
-            row.Documents.Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType, d.DetailsMatch)).ToList(),
-            row.ClinicalLicenceNo, row.ClinicalLicenceAuthority, LookupService.DisplayAadhaar(row.Aadhaar.Last4), row.Aadhaar.VerifiedAt, row.Aadhaar.Source, row.Aadhaar.VerifiedName);
+            MapOrgDocs(row.Documents),
+            row.ClinicalLicenceNo, row.ClinicalLicenceAuthority, LookupService.DisplayAadhaar(row.Aadhaar.Last4), row.Aadhaar.VerifiedAt, row.Aadhaar.Source, row.Aadhaar.VerifiedName,
+            EntityType: row.EntityType, AuthorisedPersonName: row.AuthorisedPersonName, AuthorisedPersonDesignation: row.AuthorisedPersonDesignation,
+            AuthorisedPersonMobile: row.AuthorisedPersonMobile, AuthorisedPersonEmail: row.AuthorisedPersonEmail,
+            ClinicalLicenceExpiry: row.ClinicalLicenceExpiry, ServicesSavedAt: row.ServicesSavedAt, SubmittedAt: row.SubmittedAt,
+            Address: row.Address, City: row.City, Pincode: row.Pincode, HouseNumber: row.HouseNumber, Line1: row.Line1, Line2: row.Line2, Nearby: row.Nearby,
+            CountryId: row.CountryId, StateId: row.StateId, DistrictId: row.DistrictId);
 
     static OrgKycPackDto MapOrg(string kind, HospitalOrg row) =>
         new(kind, row.Id, row.Name, row.LegalName, row.Pan, row.Gstin, row.Cin, row.ClaimsClinicalNursing, row.KycStatus, row.KycReason,
-            row.Documents.Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType, d.DetailsMatch)).ToList(),
-            row.ClinicalLicenceNo, row.ClinicalLicenceAuthority, LookupService.DisplayAadhaar(row.Aadhaar.Last4), row.Aadhaar.VerifiedAt, row.Aadhaar.Source, row.Aadhaar.VerifiedName);
+            MapOrgDocs(row.Documents),
+            row.ClinicalLicenceNo, row.ClinicalLicenceAuthority, LookupService.DisplayAadhaar(row.Aadhaar.Last4), row.Aadhaar.VerifiedAt, row.Aadhaar.Source, row.Aadhaar.VerifiedName,
+            EntityType: row.EntityType, AuthorisedPersonName: row.AuthorisedPersonName, AuthorisedPersonDesignation: row.AuthorisedPersonDesignation,
+            AuthorisedPersonMobile: row.AuthorisedPersonMobile, AuthorisedPersonEmail: row.AuthorisedPersonEmail,
+            ClinicalLicenceExpiry: row.ClinicalLicenceExpiry, ServicesSavedAt: row.ServicesSavedAt, SubmittedAt: row.SubmittedAt,
+            Address: row.Address, City: row.City, Pincode: row.Pincode, HouseNumber: row.HouseNumber, Line1: row.Line1, Line2: row.Line2, Nearby: row.Nearby,
+            CountryId: row.CountryId, StateId: row.StateId, DistrictId: row.DistrictId);
 }
+
+public record OrgKycCheck(
+    string? Name, string? LegalName, string? EntityType, string? Pan, string? Gstin, string? Cin, string? Pincode, string? Line1,
+    string? AuthorisedPersonName, string? AuthorisedPersonDesignation, string? AuthorisedPersonMobile, string? AuthorisedPersonEmail,
+    bool ClaimsClinicalNursing, string? LicenceNo, string? LicenceAuthority, DateTime? LicenceExpiry,
+    DateTime? ServicesSavedAt, IEnumerable<OrgDocument> Documents, DateTime? SubmittedAt, bool RequireSubmit = true);

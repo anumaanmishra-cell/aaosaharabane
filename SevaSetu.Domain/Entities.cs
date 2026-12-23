@@ -73,10 +73,18 @@ public class Agency : IHasPostalAddress, IHasAadhaar
     public AadhaarCheck Aadhaar { get; set; } = new();
     public string? ClinicalLicenceNo { get; set; }
     public string? ClinicalLicenceAuthority { get; set; }
+    public DateTime? ClinicalLicenceExpiry { get; set; }
     public KycStatus KycStatus { get; set; } = KycStatus.Pending;
     public string? KycReason { get; set; }
     public string? Cin { get; set; }
     public bool ClaimsClinicalNursing { get; set; }
+    public string? EntityType { get; set; }
+    public string? AuthorisedPersonName { get; set; }
+    public string? AuthorisedPersonDesignation { get; set; }
+    public string? AuthorisedPersonMobile { get; set; }
+    public string? AuthorisedPersonEmail { get; set; }
+    public DateTime? ServicesSavedAt { get; set; }
+    public DateTime? SubmittedAt { get; set; }
     public ICollection<OrgDocument> Documents { get; set; } = new List<OrgDocument>();
     public int? CountryId { get; set; }
     public int? StateId { get; set; }
@@ -244,10 +252,18 @@ public class HospitalOrg : IHasPostalAddress, IHasAadhaar
     public AadhaarCheck Aadhaar { get; set; } = new();
     public string? ClinicalLicenceNo { get; set; }
     public string? ClinicalLicenceAuthority { get; set; }
+    public DateTime? ClinicalLicenceExpiry { get; set; }
     public KycStatus KycStatus { get; set; } = KycStatus.Pending;
     public string? KycReason { get; set; }
     public string? Cin { get; set; }
     public bool ClaimsClinicalNursing { get; set; }
+    public string? EntityType { get; set; }
+    public string? AuthorisedPersonName { get; set; }
+    public string? AuthorisedPersonDesignation { get; set; }
+    public string? AuthorisedPersonMobile { get; set; }
+    public string? AuthorisedPersonEmail { get; set; }
+    public DateTime? ServicesSavedAt { get; set; }
+    public DateTime? SubmittedAt { get; set; }
     public string? Address { get; set; }
     public string Sac { get; set; } = "9993";
     public decimal CgstPercent { get; set; }

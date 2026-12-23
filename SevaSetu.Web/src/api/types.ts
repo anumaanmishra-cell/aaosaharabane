@@ -239,6 +239,36 @@ export interface OrgKycPackDto {
   aadhaarSource?: number;
   aadhaarVerifiedName?: string | null;
   staff?: StaffDto[] | null;
+  entityType?: string | null;
+  authorisedPersonName?: string | null;
+  authorisedPersonDesignation?: string | null;
+  authorisedPersonMobile?: string | null;
+  authorisedPersonEmail?: string | null;
+  clinicalLicenceExpiry?: string | null;
+  servicesSavedAt?: string | null;
+  submittedAt?: string | null;
+  address?: string | null;
+  city?: string | null;
+  pincode?: string | null;
+  houseNumber?: string | null;
+  line1?: string | null;
+  line2?: string | null;
+  nearby?: string | null;
+  countryId?: number | null;
+  stateId?: number | null;
+  districtId?: number | null;
+  contactName?: string | null;
+  contactPhone?: string | null;
+}
+
+export interface OrgKycQueueDto {
+  kind: string;
+  id: number;
+  name: string;
+  city: string;
+  status: number;
+  documentCount: number;
+  submittedAt?: string | null;
 }
 
 export interface AdminKycQueueDto {

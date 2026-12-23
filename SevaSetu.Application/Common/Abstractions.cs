@@ -124,7 +124,7 @@ public interface IAppDbContext
 
 public interface IPhotoStore
 {
-    Task<(string Key, string ContentType)> SaveAsync(Stream content, CancellationToken ct);
+    Task<(string Key, string ContentType)> SaveAsync(Stream content, CancellationToken ct, bool allowPdf = false);
     Task<(Stream Content, string ContentType)?> OpenAsync(string key, CancellationToken ct);
     Task DeleteAsync(string key, CancellationToken ct);
 }

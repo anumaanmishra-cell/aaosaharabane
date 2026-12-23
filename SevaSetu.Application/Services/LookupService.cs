@@ -161,14 +161,74 @@ public class LookupService
 
     public static (string? Number, string? Authority) RequireClinicalLicence(bool claims, string? number, string? authority)
     {
-        if (!claims) return (null, null);
+        var licence = RequireClinicalLicence(claims, number, authority, null, requireExpiry: false);
+        return (licence.Number, licence.Authority);
+    }
+
+    public static (string? Number, string? Authority, DateTime? Expiry) RequireClinicalLicence(bool claims, string? number, string? authority, DateTime? expiry, bool requireExpiry)
+    {
+        if (!claims) return (null, null, null);
         var no = (number ?? "").Trim();
         var who = (authority ?? "").Trim();
         if (no.Length < 3)
             throw new AppException("Enter the clinical establishment or nursing-home licence number.");
         if (who.Length < 3)
             throw new AppException("Enter the authority that issued the clinical licence.");
-        return (no, who);
+        if (requireExpiry)
+        {
+            if (expiry is null)
+                throw new AppException("Enter the clinical licence expiry.");
+            if (expiry.Value.Date < DateTime.UtcNow.Date)
+                throw new AppException("The clinical licence has expired.");
+        }
+        return (no, who, expiry?.Date);
+    }
+
+    public static readonly string[] OrgEntityTypes =
+        ["Proprietorship", "Partnership", "Llp", "PrivateLimited", "Trust", "Society", "Other"];
+
+    public static string RequireEntityType(string? entityType)
+    {
+        var value = (entityType ?? "").Trim();
+        var match = OrgEntityTypes.FirstOrDefault(t => t.Equals(value, StringComparison.OrdinalIgnoreCase));
+        if (match is null)
+            throw new AppException("Choose the organisation type.");
+        return match;
+    }
+
+    public static bool CinRequired(string? entityType) =>
+        entityType is "Llp" or "PrivateLimited";
+
+    public static string? RequireCin(string? entityType, string? cin)
+    {
+        var value = (cin ?? "").Trim().ToUpperInvariant();
+        if (!CinRequired(entityType))
+            return value.Length == 0 ? null : value;
+        if (value.Length < 6)
+            throw new AppException("Enter the CIN or LLPIN.");
+        return value;
+    }
+
+    public static string RequirePersonName(string? name, string label)
+    {
+        var value = (name ?? "").Trim();
+        if (value.Length < 2) throw new AppException($"Enter the {label}.");
+        return value;
+    }
+
+    public static string RequireEmail(string? email)
+    {
+        var value = (email ?? "").Trim();
+        if (value.Length < 5 || !value.Contains('@') || value.StartsWith('@') || value.EndsWith('@'))
+            throw new AppException("Enter a valid official email.");
+        return value;
+    }
+
+    public static string RequireMobile(string? mobile)
+    {
+        var value = RegexDigits(mobile);
+        if (value.Length < 8) throw new AppException("Enter a valid mobile number.");
+        return value;
     }
 
     public static void RequireTerms(bool accepted)

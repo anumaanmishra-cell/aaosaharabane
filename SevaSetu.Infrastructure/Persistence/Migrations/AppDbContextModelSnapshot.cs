@@ -191,6 +191,22 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<string>("Address")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("AuthorisedPersonDesignation")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("AuthorisedPersonEmail")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("AuthorisedPersonMobile")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("AuthorisedPersonName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
                     b.Property<decimal>("CgstPercent")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
@@ -208,6 +224,9 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<string>("ClinicalLicenceAuthority")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTime?>("ClinicalLicenceExpiry")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("ClinicalLicenceNo")
                         .HasColumnType("nvarchar(max)");
 
@@ -216,6 +235,10 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
 
                     b.Property<int?>("DistrictId")
                         .HasColumnType("int");
+
+                    b.Property<string>("EntityType")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
 
                     b.Property<bool>("GstEnabled")
                         .HasColumnType("bit");
@@ -305,12 +328,18 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
+                    b.Property<DateTime?>("ServicesSavedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<decimal>("StaffCutPercent")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
                     b.Property<int?>("StateId")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("UpiId")
                         .HasMaxLength(100)
@@ -1283,6 +1312,22 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<string>("Address")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("AuthorisedPersonDesignation")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("AuthorisedPersonEmail")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("AuthorisedPersonMobile")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("AuthorisedPersonName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
                     b.Property<decimal>("CgstPercent")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
@@ -1300,6 +1345,9 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                     b.Property<string>("ClinicalLicenceAuthority")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTime?>("ClinicalLicenceExpiry")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("ClinicalLicenceNo")
                         .HasColumnType("nvarchar(max)");
 
@@ -1308,6 +1356,10 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
 
                     b.Property<int?>("DistrictId")
                         .HasColumnType("int");
+
+                    b.Property<string>("EntityType")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
 
                     b.Property<bool>("GstEnabled")
                         .HasColumnType("bit");
@@ -1389,12 +1441,18 @@ namespace SevaSetu.Infrastructure.Persistence.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
+                    b.Property<DateTime?>("ServicesSavedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<decimal>("StaffCutPercent")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
                     b.Property<int?>("StateId")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("UpiId")
                         .HasMaxLength(100)

@@ -109,6 +109,18 @@ public class KycController(KycService kyc) : ControllerBase
     [Authorize(Roles = $"{AppRoles.AgencyAdmin},{AppRoles.HospitalCoordinator}")]
     public async Task<ActionResult<OrgKycPackDto>> OrgLicence(OrgLicenceRequest req, CancellationToken ct)
         => Ok(await kyc.UpdateOrgLicenceAsync(req, ct));
+    [HttpPost("me/org-profile")]
+    [Authorize(Roles = $"{AppRoles.AgencyAdmin},{AppRoles.HospitalCoordinator}")]
+    public async Task<ActionResult<OrgKycPackDto>> OrgProfile(OrgProfileRequest req, CancellationToken ct)
+        => Ok(await kyc.UpdateOrgProfileAsync(req, ct));
+    [HttpPost("me/org-authorised-person")]
+    [Authorize(Roles = $"{AppRoles.AgencyAdmin},{AppRoles.HospitalCoordinator}")]
+    public async Task<ActionResult<OrgKycPackDto>> OrgAuthorisedPerson(OrgAuthorisedPersonRequest req, CancellationToken ct)
+        => Ok(await kyc.UpdateOrgAuthorisedPersonAsync(req, ct));
+    [HttpPost("me/org-kyc/submit")]
+    [Authorize(Roles = $"{AppRoles.AgencyAdmin},{AppRoles.HospitalCoordinator}")]
+    public async Task<ActionResult<OrgKycPackDto>> SubmitOrgKyc(CancellationToken ct)
+        => Ok(await kyc.SubmitOrgKycAsync(ct));
     [HttpGet("kyc-docs/{id:int}")]
     [Authorize]
     public async Task<IActionResult> KycDoc(int id, [FromQuery] bool download, CancellationToken ct)
@@ -163,10 +175,12 @@ public class KycController(KycService kyc) : ControllerBase
     }
     [HttpGet("org-docs/{id:int}")]
     [Authorize]
-    public async Task<IActionResult> OrgDoc(int id, CancellationToken ct)
+    public async Task<IActionResult> OrgDoc(int id, [FromQuery] bool download, CancellationToken ct)
     {
         var (content, type, fileName) = await kyc.OpenOrgDocumentAsync(id, ct);
-        return File(content, type, fileName);
+        if (download)
+            return File(content, type, fileName);
+        return File(content, type);
     }
     [HttpPost("me/delete")]
     [Authorize]

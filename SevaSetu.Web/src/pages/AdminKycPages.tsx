@@ -84,7 +84,11 @@ export function DocumentViewer({
         <div className="flex min-h-[12rem] flex-1 items-center justify-center overflow-auto bg-slate-100 p-4">
           {error && <p className="text-sm text-red-600">{error}</p>}
           {!error && !src && <p className="text-sm text-slate-500">Opening…</p>}
-          {src && <img src={src} alt={doc.label} className="max-h-[70vh] max-w-full rounded object-contain shadow" />}
+          {src && (doc.contentType === "application/pdf" ? (
+            <iframe title={doc.label} src={src} className="h-[70vh] w-full rounded border bg-white" />
+          ) : (
+            <img src={src} alt={doc.label} className="max-h-[70vh] max-w-full rounded object-contain shadow" />
+          ))}
         </div>
       </div>
     </div>
@@ -109,10 +113,10 @@ export function DocTile({ doc, onOpen, base = "kyc-docs" }: { doc: KycDocDto; on
       onClick={onOpen}
       className="group overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-sm transition hover:border-brand-400 hover:shadow"
     >
-      {src ? (
+      {src && doc.contentType !== "application/pdf" ? (
         <img src={src} alt={doc.label} className="h-36 w-full object-cover" />
       ) : (
-        <div className="flex h-36 items-center justify-center bg-slate-50 text-xs text-slate-400">{doc.kind}</div>
+        <div className="flex h-36 items-center justify-center bg-slate-50 text-xs text-slate-400">{doc.contentType === "application/pdf" ? "PDF" : doc.kind}</div>
       )}
       <div className="flex items-center justify-between px-3 py-2">
         <span className="text-sm font-medium text-slate-800">{doc.label}</span>

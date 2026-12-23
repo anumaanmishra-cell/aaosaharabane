@@ -8,12 +8,14 @@ namespace SevaSetu.Infrastructure.Storage;
 
 public class PhotoStore(IConfiguration config, IWebHostEnvironment env) : IPhotoStore
 {
-    public async Task<(string Key, string ContentType)> SaveAsync(Stream content, CancellationToken ct)
+    public async Task<(string Key, string ContentType)> SaveAsync(Stream content, CancellationToken ct, bool allowPdf = false)
     {
         using var buffer = new MemoryStream();
         await content.CopyToAsync(buffer, ct);
         var bytes = buffer.ToArray();
-        var contentType = Detect(bytes) ?? throw new AppException("Upload a JPEG, PNG, or WebP image.");
+        var contentType = Detect(bytes, allowPdf) ?? throw new AppException(allowPdf
+            ? "Upload a JPEG, PNG, WebP, or PDF file."
+            : "Upload a JPEG, PNG, or WebP image.");
         var key = $"{Guid.NewGuid():N}{Extension(contentType)}";
         buffer.Position = 0;
         var conn = config["Blob:ConnectionString"];
@@ -67,7 +69,7 @@ public class PhotoStore(IConfiguration config, IWebHostEnvironment env) : IPhoto
         if (File.Exists(path)) File.Delete(path);
     }
 
-    static string? Detect(ReadOnlySpan<byte> bytes)
+    static string? Detect(ReadOnlySpan<byte> bytes, bool allowPdf)
     {
         if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
             return "image/jpeg";
@@ -77,6 +79,8 @@ public class PhotoStore(IConfiguration config, IWebHostEnvironment env) : IPhoto
             && bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46
             && bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50)
             return "image/webp";
+        if (allowPdf && bytes.Length >= 4 && bytes[0] == 0x25 && bytes[1] == 0x50 && bytes[2] == 0x44 && bytes[3] == 0x46)
+            return "application/pdf";
         return null;
     }
 
@@ -84,6 +88,7 @@ public class PhotoStore(IConfiguration config, IWebHostEnvironment env) : IPhoto
     {
         "image/png" => ".png",
         "image/webp" => ".webp",
+        "application/pdf" => ".pdf",
         _ => ".jpg"
     };
 
@@ -91,6 +96,7 @@ public class PhotoStore(IConfiguration config, IWebHostEnvironment env) : IPhoto
     {
         ".png" => "image/png",
         ".webp" => "image/webp",
+        ".pdf" => "application/pdf",
         _ => "image/jpeg"
     };
 }

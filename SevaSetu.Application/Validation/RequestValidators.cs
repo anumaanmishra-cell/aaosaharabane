@@ -168,7 +168,35 @@ public class OrgLicenceRequestValidator : AbstractValidator<OrgLicenceRequest>
 {
     public OrgLicenceRequestValidator() =>
         RuleFor(x => x).Custom((req, ctx) => ValidatorGuards.Catch(ctx, () =>
-            LookupService.RequireClinicalLicence(req.ClaimsClinicalNursing, req.ClinicalLicenceNo, req.ClinicalLicenceAuthority)));
+            LookupService.RequireClinicalLicence(req.ClaimsClinicalNursing, req.ClinicalLicenceNo, req.ClinicalLicenceAuthority, req.ClinicalLicenceExpiry, requireExpiry: true)));
+}
+
+public class OrgProfileRequestValidator : AbstractValidator<OrgProfileRequest>
+{
+    public OrgProfileRequestValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty();
+        RuleFor(x => x.LegalName).NotEmpty();
+        RuleFor(x => x).Custom((req, ctx) => ValidatorGuards.Catch(ctx, () =>
+        {
+            var entity = LookupService.RequireEntityType(req.EntityType);
+            LookupService.RequirePan(req.Pan);
+            LookupService.RequireGstin(req.Gstin);
+            LookupService.RequireCin(entity, req.Cin);
+        }));
+    }
+}
+
+public class OrgAuthorisedPersonRequestValidator : AbstractValidator<OrgAuthorisedPersonRequest>
+{
+    public OrgAuthorisedPersonRequestValidator() =>
+        RuleFor(x => x).Custom((req, ctx) => ValidatorGuards.Catch(ctx, () =>
+        {
+            LookupService.RequirePersonName(req.Name, "authorised person name");
+            LookupService.RequirePersonName(req.Designation, "designation");
+            LookupService.RequireMobile(req.Mobile);
+            LookupService.RequireEmail(req.Email);
+        }));
 }
 
 public class ElderRequestValidator : AbstractValidator<ElderRequest>

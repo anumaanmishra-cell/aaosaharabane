@@ -126,15 +126,42 @@ public class KycPassTests
     }
 
     [Fact]
-    public void Org_pass_requires_a_confirmed_gst_certificate()
+    public void Org_submit_is_blocked_until_the_pan_document_is_confirmed()
     {
-        var docs = new List<OrgDocument> { new() { Kind = "Gst" } };
-        var blocked = Assert.Throws<AppException>(() => KycService.AssertPassOrg(false, null, docs));
-        Assert.Contains("GST", blocked.Message, StringComparison.OrdinalIgnoreCase);
-
-        docs[0].DetailsMatch = true;
-        KycService.AssertPassOrg(false, null, docs);
+        var check = CompleteOrg() with
+        {
+            Documents = [new OrgDocument { Id = 1, Kind = "Gst", DetailsMatch = true }, new OrgDocument { Id = 2, Kind = "Shop", DetailsMatch = true }]
+        };
+        var blocked = Assert.Throws<AppException>(() => KycService.AssertSubmitOrg(check));
+        Assert.Contains("PAN", blocked.Message, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void Org_submit_succeeds_when_required_confirms_exist()
+    {
+        KycService.AssertSubmitOrg(CompleteOrg());
+    }
+
+    [Fact]
+    public void Org_pass_is_blocked_until_the_application_is_submitted()
+    {
+        var check = CompleteOrg() with { SubmittedAt = null };
+        var blocked = Assert.Throws<AppException>(() => KycService.AssertPassOrg(check));
+        Assert.Contains("submits", blocked.Message, StringComparison.OrdinalIgnoreCase);
+
+        KycService.AssertPassOrg(check with { SubmittedAt = DateTime.UtcNow });
+    }
+
+    static OrgKycCheck CompleteOrg() => new(
+        "City Hospital", "City Hospital Pvt Ltd", "Proprietorship", "AABCU9603R", "07AABCU9603R1ZM", null, "110001", "12 Green Park",
+        "Dr. Coordinator", "Medical superintendent", "9811100006", "hospital@city.example",
+        false, null, null, null, DateTime.UtcNow,
+        [
+            new OrgDocument { Id = 1, Kind = "Gst", DetailsMatch = true },
+            new OrgDocument { Id = 2, Kind = "Pan", DetailsMatch = true },
+            new OrgDocument { Id = 3, Kind = "Shop", DetailsMatch = true }
+        ],
+        DateTime.UtcNow);
 
     static CaregiverProfile Caregiver() => new()
     {

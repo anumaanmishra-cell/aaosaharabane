@@ -32,7 +32,9 @@ public record MyKycDto(
     IdentityKind IdKind = IdentityKind.Aadhaar, bool OfflineEkycDone = false, bool? IsFresher = null, DateTime? CouncilCompletedAt = null);
 public record AadhaarCheckDto(string Aadhaar, DateTime AadhaarVerifiedAt, AadhaarSource AadhaarSource, string AadhaarVerifiedName);
 public record PracticeLicenceRequest(string CouncilName, string CouncilNumber, DateTime CouncilExpiry, string? Nuid);
-public record OrgLicenceRequest(bool ClaimsClinicalNursing, string? ClinicalLicenceNo, string? ClinicalLicenceAuthority);
+public record OrgLicenceRequest(bool ClaimsClinicalNursing, string? ClinicalLicenceNo, string? ClinicalLicenceAuthority, DateTime? ClinicalLicenceExpiry = null);
+public record OrgProfileRequest(string Name, string LegalName, string EntityType, string Pan, string Gstin, string? Cin, AddressInput Address);
+public record OrgAuthorisedPersonRequest(string Name, string Designation, string Mobile, string Email);
 public record AdminKycQueueDto(int Id, string FullName, string Phone, string City, CaregiverKind Kind, int DocumentCount);
 public record AdminKycPackDto(
     int Id,
@@ -80,10 +82,14 @@ public record AdminKycPackDto(
     string? OrgName = null);
 public record DisableUserRequest(string UserId, bool IsActive);
 public record AdminUserDto(string Id, string FullName, string Email, string Phone, bool IsActive, string Role);
-public record OrgKycQueueDto(string Kind, int Id, string Name, string City, KycStatus Status, int DocumentCount);
+public record OrgKycQueueDto(string Kind, int Id, string Name, string City, KycStatus Status, int DocumentCount, DateTime? SubmittedAt = null);
 public record OrgKycPackDto(
     string Kind, int Id, string Name, string? LegalName, string? Pan, string? Gstin, string? Cin, bool ClaimsClinicalNursing, KycStatus Status, string? Reason, List<KycDocDto> Documents,
-    string? ClinicalLicenceNo = null, string? ClinicalLicenceAuthority = null, string? SignerAadhaar = null, DateTime? AadhaarVerifiedAt = null, AadhaarSource AadhaarSource = AadhaarSource.None, string? AadhaarVerifiedName = null, List<StaffDto>? Staff = null);
+    string? ClinicalLicenceNo = null, string? ClinicalLicenceAuthority = null, string? SignerAadhaar = null, DateTime? AadhaarVerifiedAt = null, AadhaarSource AadhaarSource = AadhaarSource.None, string? AadhaarVerifiedName = null, List<StaffDto>? Staff = null,
+    string? EntityType = null, string? AuthorisedPersonName = null, string? AuthorisedPersonDesignation = null, string? AuthorisedPersonMobile = null, string? AuthorisedPersonEmail = null,
+    DateTime? ClinicalLicenceExpiry = null, DateTime? ServicesSavedAt = null, DateTime? SubmittedAt = null,
+    string? Address = null, string? City = null, string? Pincode = null, string? HouseNumber = null, string? Line1 = null, string? Line2 = null, string? Nearby = null,
+    int? CountryId = null, int? StateId = null, int? DistrictId = null, string? ContactName = null, string? ContactPhone = null);
 public record ShareHospitalRequest(int ElderId, int HospitalId);
 public record HospitalPickDto(int Id, string Name, string City, KycStatus KycStatus);
 public record DeleteAccountRequest(bool Confirm);

@@ -4,9 +4,10 @@ import { api, cachedGet, invalidateGet } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { Badge, Card, EmptyState, Err, PageHeader, btnDanger, btnPrimary, fieldClass } from "../components/ui";
 import { useT } from "../i18n";
-import { OfflineAadhaarForm, aadhaarSourceLabel } from "../components/OfflineAadhaarForm";
-import { caregiverKind, kycStatus, type KycDocDto, type OrgKycPackDto } from "../api/types";
+import { aadhaarSourceLabel } from "../components/OfflineAadhaarForm";
+import { caregiverKind, kycStatus, type KycDocDto, type OrgKycPackDto, type OrgKycQueueDto } from "../api/types";
 import { DocTile, DocumentViewer } from "./AdminKycPages";
+import { OrgKycStages, cinRequired, orgSubmitBlockers } from "../components/OrgKycStages";
 
 function tone(status: number): "amber" | "emerald" | "red" {
   if (status === 1) return "emerald";
@@ -59,7 +60,7 @@ export function AdminUsersPage() {
 }
 
 export function AdminOrgQueue() {
-  const [rows, setRows] = useState<{ kind: string; id: number; name: string; city: string; status: number; documentCount: number }[]>([]);
+  const [rows, setRows] = useState<OrgKycQueueDto[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
     api.get<typeof rows>("/admin/orgs").then((r) => setRows(r.data)).catch((e) => setError(e instanceof Error ? e.message : "Failed"));
@@ -74,7 +75,7 @@ export function AdminOrgQueue() {
             <li key={`${r.kind}-${r.id}`}>
               <Card>
                 <p className="font-medium text-slate-900">{r.name}</p>
-                <p className="text-sm text-slate-500">{r.kind} · {r.city} · {r.documentCount} docs</p>
+                <p className="text-sm text-slate-500">{r.kind} · {r.city} · {r.documentCount} docs{r.submittedAt ? " · Submitted" : r.status === 0 ? " · Not submitted" : ""}</p>
                 <Badge tone={tone(r.status)}>{kycStatus[r.status] ?? r.status}</Badge>
                 <Link className="mt-3 inline-block text-sm text-brand-700" to={`/admin/orgs/${r.kind}/${r.id}`}>Open</Link>
               </Card>
@@ -116,8 +117,11 @@ export function AdminOrgPack() {
       <PageHeader title={pack.name} subtitle={`${pack.legalName ?? ""} · GSTIN ${pack.gstin ?? "—"} · PAN ${pack.pan ?? "—"}`} />
       <Badge tone={tone(pack.status)}>{kycStatus[pack.status] ?? pack.status}</Badge>
       <Err error={error} />
-      <p className="text-sm text-slate-600">CIN {pack.cin ?? "—"} · Clinical nursing claimed: {pack.claimsClinicalNursing ? "yes" : "no"}</p>
-      <p className="text-sm text-slate-600">Licence {pack.clinicalLicenceNo ?? "—"} · {pack.clinicalLicenceAuthority ?? "—"}</p>
+      <p className="text-sm text-slate-600">Type {pack.entityType ?? "—"} · CIN {pack.cin ?? "—"} · Clinical nursing claimed: {pack.claimsClinicalNursing ? "yes" : "no"}</p>
+      <p className="text-sm text-slate-600">Licence {pack.clinicalLicenceNo ?? "—"} · {pack.clinicalLicenceAuthority ?? "—"}{pack.clinicalLicenceExpiry ? ` · expires ${pack.clinicalLicenceExpiry.slice(0, 10)}` : ""}</p>
+      <p className="text-sm text-slate-600">Authorised person {pack.authorisedPersonName ?? "—"} · {pack.authorisedPersonDesignation ?? "—"} · {pack.authorisedPersonMobile ?? "—"} · {pack.authorisedPersonEmail ?? "—"}</p>
+      <p className="text-sm text-slate-600">Address {pack.address ?? ([pack.houseNumber, pack.line1, pack.city, pack.pincode].filter(Boolean).join(", ") || "—")}</p>
+      <p className="text-sm text-slate-600">Submitted {pack.submittedAt ? pack.submittedAt.slice(0, 10) : "not yet"}</p>
       <p className="text-sm text-slate-600">Signer Aadhaar {pack.signerAadhaar ?? "—"} · {aadhaarSourceLabel(pack.aadhaarSource)}{pack.aadhaarVerifiedName ? ` · ${pack.aadhaarVerifiedName}` : ""}{pack.aadhaarVerifiedAt ? ` · ${pack.aadhaarVerifiedAt.slice(0, 10)}` : ""}</p>
       <OrgPassChecklist pack={pack} />
       <section>
@@ -166,100 +170,21 @@ export function AdminOrgPack() {
 
 export function OrgVerifyPage() {
   const [pack, setPack] = useState<OrgKycPackDto | null>(null);
-  const [claims, setClaims] = useState(false);
-  const [licenceNo, setLicenceNo] = useState("");
-  const [licenceAuthority, setLicenceAuthority] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState("");
   async function load(fresh = false) {
     if (fresh) invalidateGet("/me/org-kyc");
-    const data = await cachedGet<OrgKycPackDto>("/me/org-kyc");
-    setPack(data);
-    setClaims(!!data.claimsClinicalNursing);
-    setLicenceNo(data.clinicalLicenceNo ?? "");
-    setLicenceAuthority(data.clinicalLicenceAuthority ?? "");
-  }
-  async function saveLicence(e: FormEvent) {
-    e.preventDefault();
-    setError("");
-    try {
-      const r = await api.post<OrgKycPackDto>("/me/org-licence", { claimsClinicalNursing: claims, clinicalLicenceNo: licenceNo || null, clinicalLicenceAuthority: licenceAuthority || null });
-      invalidateGet("/me/org-kyc");
-      setPack(r.data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed");
-    }
+    setPack(await cachedGet<OrgKycPackDto>("/me/org-kyc"));
   }
   useEffect(() => {
     load().catch((e) => setError(e instanceof Error ? e.message : "Failed"));
   }, []);
-  async function confirmDoc(id: number) {
-    setError("");
-    try {
-      await api.post(`/me/org-kyc/${id}/confirm`);
-      await load(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed");
-    }
-  }
-  async function upload(kind: string, file: File | undefined) {
-    if (!file) return;
-    setBusy(kind);
-    setError("");
-    const body = new FormData();
-    body.append("file", file);
-    body.append("kind", kind);
-    try {
-      await api.post("/me/org-kyc", body);
-      await load(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed");
-    } finally {
-      setBusy("");
-    }
-  }
   return (
     <div className="space-y-4">
-      <PageHeader title="Organisation KYC" subtitle="Upload GST, PAN, optional CIN / shop / clinical licence. Directory listing waits for platform Pass. This is not a government badge." />
+      <PageHeader title="Organisation KYC" subtitle="Complete one stage at a time. Save each section, upload the required documents, then submit for platform review. This is not a government badge." />
       <Err error={error} />
       {pack && <Badge tone={tone(pack.status)}>{kycStatus[pack.status] ?? pack.status}</Badge>}
       {pack?.reason && <p className="text-sm text-red-700">{pack.reason}</p>}
-      <p className="text-sm text-slate-600">GSTIN on file: {pack?.gstin ?? "—"}</p>
-      <OfflineAadhaarForm verifiedAt={pack?.aadhaarVerifiedAt} verifiedName={pack?.aadhaarVerifiedName} masked={pack?.signerAadhaar} onDone={() => load(true)} />
-      <form className="space-y-2" onSubmit={saveLicence}>
-        <label className="flex items-start gap-2 text-sm text-slate-700">
-          <input type="checkbox" checked={claims} onChange={(e) => setClaims(e.target.checked)} />
-          This organisation provides clinical nursing
-        </label>
-        {claims && (
-          <>
-            <input className={fieldClass} placeholder="Clinical establishment or nursing-home licence number" value={licenceNo} onChange={(e) => setLicenceNo(e.target.value)} required />
-            <input className={fieldClass} placeholder="Issuing authority" value={licenceAuthority} onChange={(e) => setLicenceAuthority(e.target.value)} required />
-          </>
-        )}
-        <button className={btnPrimary}>Save licence</button>
-      </form>
-      {["gst", "pan", "cin", "shop", "clinical", "police"].map((k) => (
-        <label key={k} className="block text-sm">
-          {k} {busy === k ? "…" : ""}
-          <input className="mt-1 block" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => upload(k, e.target.files?.[0])} />
-        </label>
-      ))}
-      <ul className="space-y-3">
-        {pack?.documents.map((d) => (
-          <li key={d.id} className="rounded-xl border border-slate-100 p-3">
-            <p className="text-sm text-slate-800">{d.label}</p>
-            <OrgPhoto id={d.id} />
-            {d.detailsMatch ? (
-              <p className="mt-2 text-xs font-medium text-emerald-700">Details match this document</p>
-            ) : (
-              <button type="button" className={`${btnPrimary} mt-2`} onClick={() => confirmDoc(d.id)}>
-                Details match this document
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
+      {pack && <OrgKycStages pack={pack} onDone={() => load(true).catch((e) => setError(e instanceof Error ? e.message : "Failed"))} />}
     </div>
   );
 }
@@ -286,14 +211,10 @@ export function OrgKycBanner({ to }: { to: string }) {
 }
 
 function OrgPassChecklist({ pack }: { pack: OrgKycPackDto }) {
-  const blocks: string[] = [];
-  if (!pack.gstin?.trim()) blocks.push("GSTIN on the profile");
-  if (!pack.documents.some((d) => d.kind === "Gst" && d.detailsMatch)) blocks.push("A GST certificate confirmed to match the GSTIN");
-  if (pack.claimsClinicalNursing) {
-    if (!pack.clinicalLicenceNo?.trim()) blocks.push("Clinical establishment or nursing-home licence number");
-    if (!pack.clinicalLicenceAuthority?.trim()) blocks.push("Licence issuing authority");
-    if (!pack.documents.some((d) => d.kind === "Clinical" && d.detailsMatch)) blocks.push("A clinical certificate confirmed to match the licence");
-  }
+  const blocks = orgSubmitBlockers(pack);
+  if (!pack.submittedAt) blocks.unshift("The organisation submits the application");
+  if (cinRequired(pack.entityType) && !pack.cin?.trim() && !blocks.includes("Save the CIN or LLPIN."))
+    blocks.push("CIN or LLPIN");
   if (blocks.length === 0) return <p className="text-sm text-emerald-700">Nothing is blocking Pass.</p>;
   return (
     <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
@@ -305,22 +226,6 @@ function OrgPassChecklist({ pack }: { pack: OrgKycPackDto }) {
       </ul>
     </div>
   );
-}
-
-function OrgPhoto({ id }: { id: number }) {
-  const [src, setSrc] = useState("");
-  useEffect(() => {
-    let url = "";
-    api.get(`/org-docs/${id}`, { responseType: "blob" }).then((r) => {
-      url = URL.createObjectURL(r.data);
-      setSrc(url);
-    }).catch(() => undefined);
-    return () => {
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [id]);
-  if (!src) return null;
-  return <img src={src} alt="" className="mt-2 h-24 w-24 rounded-xl object-cover" />;
 }
 
 export function AccountDeleteBar() {

@@ -90,11 +90,21 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext, I
             e.Property(x => x.SgstPercent).HasPrecision(5, 2);
             e.Property(x => x.IgstPercent).HasPrecision(5, 2);
             e.Property(x => x.InvoicePrefix).HasMaxLength(8);
+            e.Property(x => x.EntityType).HasMaxLength(40);
+            e.Property(x => x.AuthorisedPersonName).HasMaxLength(120);
+            e.Property(x => x.AuthorisedPersonDesignation).HasMaxLength(80);
+            e.Property(x => x.AuthorisedPersonMobile).HasMaxLength(20);
+            e.Property(x => x.AuthorisedPersonEmail).HasMaxLength(120);
             OwnsAadhaar(e, "SignerAadhaar");
         });
         builder.Entity<HospitalOrg>(e =>
         {
             OwnsAadhaar(e, "SignerAadhaar");
+            e.Property(x => x.EntityType).HasMaxLength(40);
+            e.Property(x => x.AuthorisedPersonName).HasMaxLength(120);
+            e.Property(x => x.AuthorisedPersonDesignation).HasMaxLength(80);
+            e.Property(x => x.AuthorisedPersonMobile).HasMaxLength(20);
+            e.Property(x => x.AuthorisedPersonEmail).HasMaxLength(120);
             e.Property(x => x.CgstPercent).HasPrecision(5, 2);
             e.Property(x => x.SgstPercent).HasPrecision(5, 2);
             e.Property(x => x.IgstPercent).HasPrecision(5, 2);

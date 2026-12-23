@@ -208,6 +208,7 @@ public class BillingService
         if (_access.Current.Role == AppRoles.HospitalCoordinator)
         {
             var hospital = await CurrentHospitalAsync(ct);
+            KycService.ReopenOrgIfTaxChanged(hospital, gstin, pan);
             hospital.GstEnabled = req.GstEnabled;
             hospital.Gstin = gstin;
             hospital.LegalName = req.LegalName;
@@ -224,6 +225,7 @@ public class BillingService
         else if (_access.Current.Role == AppRoles.AgencyAdmin)
         {
             var agency = await _access.RequireAgencyAsync(ct);
+            KycService.ReopenOrgIfTaxChanged(agency, gstin, pan);
             agency.GstEnabled = req.GstEnabled;
             agency.Gstin = gstin;
             agency.LegalName = req.LegalName;
