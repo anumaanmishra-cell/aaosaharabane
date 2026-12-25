@@ -8,6 +8,7 @@ import { caregiverKind, kycStatus, visitStatus } from "../api/types";
 import { CouncilFields, IdentityFields } from "../components/IdentityFields";
 import { aadhaarSourceLabel } from "../components/OfflineAadhaarForm";
 import { KycStages, caregiverPassBlockers, latestKycDocs } from "../components/KycStages";
+import { ReviewerCheckList, caregiverCheckItems, caregiverReviewerBlockers } from "../components/ReviewerChecks";
 
 interface ElderPick {
   id: number;
@@ -273,6 +274,13 @@ export function OrgKycPack({ base }: { base: string }) {
         </p>
       </Card>
       <StaffKycEditor id={id ?? ""} pack={pack} onDone={load} />
+      <ReviewerCheckList
+        items={caregiverCheckItems(pack)}
+        checks={pack.reviewerChecks}
+        savePath={`/org/kyc/${pack.id}/checks`}
+        locked={pack.status === 1}
+        onSaved={load}
+      />
       <StaffPassChecklist pack={pack} />
       <div className="grid gap-3 sm:grid-cols-2">
         {latestKycDocs(pack.documents).map((d) => (
@@ -312,7 +320,7 @@ function StaffKycEditor({ id, pack, onDone }: { id: string; pack: AdminKycPackDt
 }
 
 function StaffPassChecklist({ pack }: { pack: AdminKycPackDto }) {
-  const blocks = caregiverPassBlockers(pack);
+  const blocks = [...caregiverPassBlockers(pack), ...caregiverReviewerBlockers(pack)];
   if (blocks.length === 0) return <p className="text-sm text-emerald-700">Nothing is blocking Pass.</p>;
   return (
     <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">

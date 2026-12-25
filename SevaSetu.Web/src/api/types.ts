@@ -178,6 +178,13 @@ export interface KycDocDto {
   detailsMatch?: boolean;
 }
 
+export interface ReviewerCheckDto {
+  kind: string;
+  matched: boolean;
+  note?: string | null;
+  at: string;
+}
+
 export interface EducationDto {
   id: number;
   qualification: string;
@@ -259,6 +266,7 @@ export interface OrgKycPackDto {
   districtId?: number | null;
   contactName?: string | null;
   contactPhone?: string | null;
+  reviewerChecks?: ReviewerCheckDto[] | null;
 }
 
 export interface OrgKycQueueDto {
@@ -324,6 +332,7 @@ export interface AdminKycPackDto {
   orgKind?: string | null;
   orgId?: number | null;
   orgName?: string | null;
+  reviewerChecks?: ReviewerCheckDto[] | null;
 }
 
 export interface AuditDto {

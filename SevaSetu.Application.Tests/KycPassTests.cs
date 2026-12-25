@@ -47,7 +47,11 @@ public class KycPassTests
         Assert.Contains("work record", work.Message, StringComparison.OrdinalIgnoreCase);
 
         cg.IsFresher = true;
-        KycService.AssertPassCaregiver(cg);
+        var uncheckedPass = Assert.Throws<AppException>(() => KycService.AssertPassCaregiver(cg, []));
+        Assert.Contains("identity", uncheckedPass.Message, StringComparison.OrdinalIgnoreCase);
+        var nursing = Assert.Throws<AppException>(() => KycService.AssertPassCaregiver(cg, [new ReviewerCheck { CheckKind = ReviewerCheckKinds.Identity, Matched = true }]));
+        Assert.Contains("nursing register", nursing.Message, StringComparison.OrdinalIgnoreCase);
+        KycService.AssertPassCaregiver(cg, MatchedCaregiverChecks(cg));
     }
 
     [Fact]
@@ -110,7 +114,7 @@ public class KycPassTests
 
         cg.Education.Add(new CaregiverEducation { Qualification = "Home care training", Institute = "Local centre", YearCompleted = 2020, DocumentId = 4, DetailsMatch = true });
         cg.IsFresher = true;
-        KycService.AssertPassCaregiver(cg);
+        KycService.AssertPassCaregiver(cg, MatchedCaregiverChecks(cg));
     }
 
     [Fact]
@@ -122,7 +126,25 @@ public class KycPassTests
         cg.Education.Add(new CaregiverEducation { Qualification = "Home care training", Institute = "Local centre", YearCompleted = 2020, DocumentId = 3, DetailsMatch = true });
         cg.IsFresher = true;
 
-        KycService.AssertPassCaregiver(cg);
+        KycService.AssertPassCaregiver(cg, MatchedCaregiverChecks(cg));
+    }
+
+    [Fact]
+    public void Physio_pass_requires_a_council_certificate_match()
+    {
+        var cg = Caregiver();
+        cg.Kind = CaregiverKind.Physio;
+        cg.Aadhaar.Stamp("1234", "123420261214120000123", "Anita Sharma", DateTime.UtcNow, AadhaarSource.OfflineXml);
+        cg.CouncilName = "Delhi Physiotherapy Council";
+        cg.CouncilNumber = "PT12345";
+        cg.CouncilExpiry = DateTime.UtcNow.Date.AddDays(30);
+        cg.Documents.Add(new KycDocument { Kind = "Certificate" });
+        cg.Education.Add(new CaregiverEducation { Qualification = "BPT", Institute = "Delhi", YearCompleted = 2018, DocumentId = 1, DetailsMatch = true });
+        cg.IsFresher = true;
+
+        var blocked = Assert.Throws<AppException>(() => KycService.AssertPassCaregiver(cg, [new ReviewerCheck { CheckKind = ReviewerCheckKinds.Identity, Matched = true }]));
+        Assert.Contains("physiotherapy", blocked.Message, StringComparison.OrdinalIgnoreCase);
+        KycService.AssertPassCaregiver(cg, MatchedCaregiverChecks(cg));
     }
 
     [Fact]
@@ -149,7 +171,56 @@ public class KycPassTests
         var blocked = Assert.Throws<AppException>(() => KycService.AssertPassOrg(check));
         Assert.Contains("submits", blocked.Message, StringComparison.OrdinalIgnoreCase);
 
-        KycService.AssertPassOrg(check with { SubmittedAt = DateTime.UtcNow });
+        var submitted = check with { SubmittedAt = DateTime.UtcNow };
+        var uncheckedPass = Assert.Throws<AppException>(() => KycService.AssertPassOrg(submitted));
+        Assert.Contains("GSTIN", uncheckedPass.Message, StringComparison.OrdinalIgnoreCase);
+
+        KycService.AssertPassOrg(submitted with { ReviewerChecks = MatchedOrgChecks(submitted) });
+    }
+
+    [Fact]
+    public void Org_pass_requires_a_clinical_licence_match_when_nursing_is_claimed()
+    {
+        var check = CompleteOrg() with
+        {
+            ClaimsClinicalNursing = true,
+            LicenceNo = "CL-22",
+            LicenceAuthority = "Delhi",
+            LicenceExpiry = DateTime.UtcNow.Date.AddDays(40),
+            Documents =
+            [
+                new OrgDocument { Id = 1, Kind = "Gst", DetailsMatch = true },
+                new OrgDocument { Id = 2, Kind = "Pan", DetailsMatch = true },
+                new OrgDocument { Id = 3, Kind = "Shop", DetailsMatch = true },
+                new OrgDocument { Id = 4, Kind = "Clinical", DetailsMatch = true }
+            ],
+            ReviewerChecks = MatchedOrgChecks(CompleteOrg())
+        };
+        var blocked = Assert.Throws<AppException>(() => KycService.AssertPassOrg(check));
+        Assert.Contains("clinical licence", blocked.Message, StringComparison.OrdinalIgnoreCase);
+
+        KycService.AssertPassOrg(check with { ReviewerChecks = MatchedOrgChecks(check) });
+    }
+
+    [Fact]
+    public void Org_pass_requires_a_cin_match_for_llp_and_private_limited()
+    {
+        var check = CompleteOrg() with
+        {
+            EntityType = "Llp",
+            Cin = "AAA-1234",
+            Documents =
+            [
+                new OrgDocument { Id = 1, Kind = "Gst", DetailsMatch = true },
+                new OrgDocument { Id = 2, Kind = "Pan", DetailsMatch = true },
+                new OrgDocument { Id = 3, Kind = "Cin", DetailsMatch = true }
+            ],
+            ReviewerChecks = MatchedOrgChecks(CompleteOrg())
+        };
+        var blocked = Assert.Throws<AppException>(() => KycService.AssertPassOrg(check));
+        Assert.Contains("CIN", blocked.Message, StringComparison.OrdinalIgnoreCase);
+
+        KycService.AssertPassOrg(check with { ReviewerChecks = MatchedOrgChecks(check) });
     }
 
     static OrgKycCheck CompleteOrg() => new(
@@ -170,4 +241,33 @@ public class KycPassTests
         Aadhaar = new AadhaarCheck(),
         Documents = new List<KycDocument>()
     };
+
+    static List<ReviewerCheck> MatchedCaregiverChecks(CaregiverProfile cg)
+    {
+        var rows = new List<ReviewerCheck>
+        {
+            new() { CheckKind = ReviewerCheckKinds.Identity, Matched = true }
+        };
+        if (!string.IsNullOrWhiteSpace(cg.Pan))
+            rows.Add(new ReviewerCheck { CheckKind = ReviewerCheckKinds.Pan, Matched = true });
+        if (cg.Kind == CaregiverKind.Nurse)
+            rows.Add(new ReviewerCheck { CheckKind = ReviewerCheckKinds.Nursing, Matched = true });
+        if (cg.Kind == CaregiverKind.Physio)
+            rows.Add(new ReviewerCheck { CheckKind = ReviewerCheckKinds.PhysioCouncil, Matched = true });
+        return rows;
+    }
+
+    static List<ReviewerCheck> MatchedOrgChecks(OrgKycCheck check)
+    {
+        var rows = new List<ReviewerCheck>
+        {
+            new() { CheckKind = ReviewerCheckKinds.Gstin, Matched = true },
+            new() { CheckKind = ReviewerCheckKinds.Pan, Matched = true }
+        };
+        if (LookupService.CinRequired(check.EntityType))
+            rows.Add(new ReviewerCheck { CheckKind = ReviewerCheckKinds.Cin, Matched = true });
+        if (check.ClaimsClinicalNursing)
+            rows.Add(new ReviewerCheck { CheckKind = ReviewerCheckKinds.ClinicalLicence, Matched = true });
+        return rows;
+    }
 }

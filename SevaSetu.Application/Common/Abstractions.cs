@@ -23,6 +23,7 @@ public interface IKycStore
     DbSet<Invoice> Invoices { get; }
     DbSet<AuditEvent> AuditEvents { get; }
     DbSet<OrgDocument> OrgDocuments { get; }
+    DbSet<ReviewerCheck> ReviewerChecks { get; }
     DbSet<DataAccessLog> DataAccessLogs { get; }
     DbSet<IdentityRole> Roles { get; }
     DbSet<IdentityUserRole<string>> UserRoles { get; }
@@ -76,6 +77,7 @@ public interface IBillingStore
     DbSet<Invoice> Invoices { get; }
     DbSet<State> States { get; }
     DbSet<AuditEvent> AuditEvents { get; }
+    DbSet<ReviewerCheck> ReviewerChecks { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
 
@@ -115,6 +117,7 @@ public interface IAppDbContext
     DbSet<State> States { get; }
     DbSet<District> Districts { get; }
     DbSet<OrgDocument> OrgDocuments { get; }
+    DbSet<ReviewerCheck> ReviewerChecks { get; }
     DbSet<HospitalElderShare> HospitalElderShares { get; }
     DbSet<DataAccessLog> DataAccessLogs { get; }
     DbSet<IdentityRole> Roles { get; }

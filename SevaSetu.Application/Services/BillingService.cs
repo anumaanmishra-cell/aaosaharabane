@@ -208,6 +208,8 @@ public class BillingService
         if (_access.Current.Role == AppRoles.HospitalCoordinator)
         {
             var hospital = await CurrentHospitalAsync(ct);
+            if (KycService.TaxChanged(hospital.Gstin, hospital.Pan, gstin, pan))
+                await ClearOrgChecksAsync(ReviewerSubjects.Hospital, hospital.Id, ct);
             KycService.ReopenOrgIfTaxChanged(hospital, gstin, pan);
             hospital.GstEnabled = req.GstEnabled;
             hospital.Gstin = gstin;
@@ -225,6 +227,8 @@ public class BillingService
         else if (_access.Current.Role == AppRoles.AgencyAdmin)
         {
             var agency = await _access.RequireAgencyAsync(ct);
+            if (KycService.TaxChanged(agency.Gstin, agency.Pan, gstin, pan))
+                await ClearOrgChecksAsync(ReviewerSubjects.Agency, agency.Id, ct);
             KycService.ReopenOrgIfTaxChanged(agency, gstin, pan);
             agency.GstEnabled = req.GstEnabled;
             agency.Gstin = gstin;
@@ -242,6 +246,8 @@ public class BillingService
         else
         {
             var cg = await _access.RequireCaregiverAsync(ct);
+            if (KycService.TaxChanged(cg.Gstin, cg.Pan, gstin, pan))
+                await ClearOrgChecksAsync(ReviewerSubjects.Caregiver, cg.Id, ct);
             cg.GstEnabled = req.GstEnabled;
             cg.Gstin = gstin;
             cg.LegalName = req.LegalName;
@@ -492,6 +498,13 @@ public class BillingService
         var at = upi.IndexOf('@');
         if (at < 2 || at > upi.Length - 3) throw new AppException("Enter a UPI id such as name@bank.");
         return upi;
+    }
+
+    async Task ClearOrgChecksAsync(string subjectKind, int subjectId, CancellationToken ct)
+    {
+        var rows = await _db.ReviewerChecks.Where(c => c.SubjectKind == subjectKind && c.SubjectId == subjectId).ToListAsync(ct);
+        if (rows.Count == 0) return;
+        _db.ReviewerChecks.RemoveRange(rows);
     }
 
     static string? Clean(string? value, int max)

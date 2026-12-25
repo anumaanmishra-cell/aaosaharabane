@@ -646,3 +646,15 @@ public class District
     public string Name { get; set; } = string.Empty;
     public State State { get; set; } = null!;
 }
+
+public class ReviewerCheck
+{
+    public int Id { get; set; }
+    public string SubjectKind { get; set; } = string.Empty;
+    public int SubjectId { get; set; }
+    public string CheckKind { get; set; } = string.Empty;
+    public bool Matched { get; set; }
+    public string? Note { get; set; }
+    public string ReviewerUserId { get; set; } = string.Empty;
+    public DateTime At { get; set; } = DateTime.UtcNow;
+}

@@ -46,6 +46,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext, I
     public DbSet<State> States => Set<State>();
     public DbSet<District> Districts => Set<District>();
     public DbSet<OrgDocument> OrgDocuments => Set<OrgDocument>();
+    public DbSet<ReviewerCheck> ReviewerChecks => Set<ReviewerCheck>();
     public DbSet<HospitalElderShare> HospitalElderShares => Set<HospitalElderShare>();
     public DbSet<DataAccessLog> DataAccessLogs => Set<DataAccessLog>();
     public new DbSet<IdentityUserRole<string>> UserRoles => Set<IdentityUserRole<string>>();
@@ -233,6 +234,14 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext, I
         {
             e.HasOne(x => x.Agency).WithMany(a => a.Documents).HasForeignKey(x => x.AgencyId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Hospital).WithMany(h => h.Documents).HasForeignKey(x => x.HospitalOrgId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<ReviewerCheck>(e =>
+        {
+            e.HasIndex(x => new { x.SubjectKind, x.SubjectId, x.CheckKind }).IsUnique();
+            e.Property(x => x.SubjectKind).HasMaxLength(20);
+            e.Property(x => x.CheckKind).HasMaxLength(40);
+            e.Property(x => x.Note).HasMaxLength(400);
+            e.Property(x => x.ReviewerUserId).HasMaxLength(450);
         });
     }
 

@@ -6,6 +6,7 @@ import type { AdminKycPackDto, AdminKycQueueDto, EducationDto, ExperienceDto, Ky
 import { caregiverKind, kycStatus } from "../api/types";
 import { aadhaarSourceLabel } from "../components/OfflineAadhaarForm";
 import { caregiverPassBlockers, latestKycDocs } from "../components/KycStages";
+import { ReviewerCheckList, caregiverCheckItems, caregiverReviewerBlockers } from "../components/ReviewerChecks";
 
 function badgeClass(status: number) {
   if (status === 1) return "bg-emerald-50 text-emerald-800 ring-emerald-200";
@@ -275,7 +276,15 @@ export function AdminKycPack() {
         </section>
       </div>
 
-      {pack.kind === 0 && <CouncilRegisterCheck pack={pack} />}
+      <div className="mt-6">
+        <ReviewerCheckList
+          items={caregiverCheckItems(pack)}
+          checks={pack.reviewerChecks}
+          savePath={`/admin/kyc/${pack.id}/checks`}
+          locked={pack.status === 1}
+          onSaved={load}
+        />
+      </div>
 
       <BackgroundReview title="Education and training" rows={(pack.education ?? []).map((r: EducationDto) => ({
         id: r.id,
@@ -323,35 +332,8 @@ export function AdminKycPack() {
   );
 }
 
-function CouncilRegisterCheck({ pack }: { pack: AdminKycPackDto }) {
-  const name = pack.aadhaarVerifiedName || pack.fullName;
-  return (
-    <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h3 className="font-semibold text-slate-900">State nursing council check</h3>
-      <p className="mt-2 text-sm text-slate-600">
-        Open the Indian Nursing Council register and match the name, council, and RN/RM below. This is an extra check. Opening the register does not Pass or Fail this person.
-      </p>
-      <dl className="mt-3">
-        <Row label="Name to match" value={name} />
-        <Row label="Council" value={pack.councilName} />
-        <Row label="RN/RM" value={pack.councilNumber} />
-        <Row label="NUID" value={pack.nuid} />
-      </dl>
-      <a
-        className="mt-3 inline-flex rounded-lg border border-brand-600 px-4 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
-        href="https://nrts.indiannursingcouncil.gov.in"
-        target="_blank"
-        rel="noreferrer"
-      >
-        Open the government register
-      </a>
-      <p className="mt-2 text-xs text-slate-500">On that page, use Check NUID Status. Compare the name and the state council with this profile.</p>
-    </section>
-  );
-}
-
 function PassChecklist({ pack }: { pack: AdminKycPackDto }) {
-  const blocks = passBlockers(pack);
+  const blocks = [...passBlockers(pack), ...caregiverReviewerBlockers(pack)];
   if (blocks.length === 0) return <p className="mb-3 text-sm text-emerald-700">Nothing is blocking Pass.</p>;
   return (
     <div className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">

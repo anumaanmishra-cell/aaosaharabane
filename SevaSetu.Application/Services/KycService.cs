@@ -35,9 +35,11 @@ public class KycService
         if (req.Status == KycStatus.Failed && string.IsNullOrWhiteSpace(req.Reason))
             throw new AppException("Write a reason when KYC fails.");
         if (req.Status == KycStatus.Passed)
-            AssertPassCaregiver(cg);
+            AssertPassCaregiver(cg, await LoadChecksAsync(ReviewerSubjects.Caregiver, cg.Id, ct));
         cg.KycStatus = req.Status;
         cg.KycReason = req.Status == KycStatus.Failed ? req.Reason!.Trim() : null;
+        if (req.Status == KycStatus.Failed)
+            await ClearChecksAsync(ReviewerSubjects.Caregiver, cg.Id, ct);
         await _db.SaveChangesAsync(ct);
         await _access.AuditAsync(req.Status == KycStatus.Passed ? "kyc.pass" : "kyc.fail", null, ct);
     }
@@ -85,7 +87,7 @@ public class KycService
             .FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
             ?? throw new AppException("Not found.", 404);
         var docs = cg.Documents.OrderByDescending(d => d.Id).Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType, false)).ToList();
-        return MapKycPack(cg, docs);
+        return MapKycPack(cg, docs, await LoadCheckDtosAsync(ReviewerSubjects.Caregiver, cg.Id, ct));
     }
 
     public async Task<(Stream Content, string ContentType, string FileName)> OpenKycDocumentAsync(int id, CancellationToken ct)
@@ -204,7 +206,7 @@ public class KycService
         if (norm == "Police") cg.BackgroundCheckFlag = true;
         if (norm == "Certificate")
             StampCouncil(cg, true);
-        Reopen(cg);
+        await ReopenCaregiverAsync(cg, ct);
         await _db.SaveChangesAsync(ct);
         foreach (var row in previous)
         {
@@ -269,6 +271,18 @@ public class KycService
             throw new AppException("Pass is blocked until a work record is saved and confirmed to match the document.");
     }
 
+    public static void AssertPassCaregiver(CaregiverProfile cg, IEnumerable<ReviewerCheck>? checks)
+    {
+        AssertPassCaregiver(cg);
+        RequireMatched(checks, ReviewerCheckKinds.Identity, "Pass is blocked until the reviewer records that identity matched.");
+        if (!string.IsNullOrWhiteSpace(cg.Pan))
+            RequireMatched(checks, ReviewerCheckKinds.Pan, "Pass is blocked until the reviewer records that PAN matched.");
+        if (cg.Kind == CaregiverKind.Nurse)
+            RequireMatched(checks, ReviewerCheckKinds.Nursing, "Pass is blocked until the reviewer records that the nursing register matched.");
+        if (cg.Kind == CaregiverKind.Physio)
+            RequireMatched(checks, ReviewerCheckKinds.PhysioCouncil, "Pass is blocked until the reviewer records that the physiotherapy council certificate matched.");
+    }
+
     public static void AssertSubmitOrg(OrgKycCheck check)
     {
         var blocks = OrgSubmitBlockers(check);
@@ -281,6 +295,18 @@ public class KycService
         if (check.RequireSubmit && check.SubmittedAt is null)
             throw new AppException("Pass is blocked until the organisation submits the application.");
         AssertSubmitOrg(check);
+        RequireMatched(check.ReviewerChecks, ReviewerCheckKinds.Gstin, "Pass is blocked until the reviewer records that GSTIN matched.");
+        RequireMatched(check.ReviewerChecks, ReviewerCheckKinds.Pan, "Pass is blocked until the reviewer records that PAN matched.");
+        if (LookupService.CinRequired(check.EntityType))
+            RequireMatched(check.ReviewerChecks, ReviewerCheckKinds.Cin, "Pass is blocked until the reviewer records that CIN or LLPIN matched.");
+        if (check.ClaimsClinicalNursing)
+            RequireMatched(check.ReviewerChecks, ReviewerCheckKinds.ClinicalLicence, "Pass is blocked until the reviewer records that the clinical licence matched.");
+    }
+
+    static void RequireMatched(IEnumerable<ReviewerCheck>? checks, string kind, string message)
+    {
+        if (checks is null || !checks.Any(c => c.CheckKind == kind && c.Matched))
+            throw new AppException(message);
     }
 
     public static List<string> OrgSubmitBlockers(OrgKycCheck check)
@@ -329,7 +355,7 @@ public class KycService
     public static List<OrgDocument> LatestOrgDocs(IEnumerable<OrgDocument> documents) =>
         documents.GroupBy(d => d.Kind).Select(g => g.OrderByDescending(d => d.Id).First()).ToList();
 
-    public static AdminKycPackDto MapKycPack(CaregiverProfile cg, List<KycDocDto> docs) =>
+    public static AdminKycPackDto MapKycPack(CaregiverProfile cg, List<KycDocDto> docs, List<ReviewerCheckDto>? reviewerChecks = null) =>
         new(
             cg.Id, cg.User.FullName, cg.Phone, cg.City, cg.Kind, cg.Years, cg.Languages, cg.Gender,
             cg.HourlyRate, cg.LiveInDayRate, cg.LiveInOk,
@@ -341,7 +367,8 @@ public class KycService
             MapEducation(cg), MapExperience(cg), cg.IsFresher, cg.CouncilCompletedAt, OfflineEkycDone(cg.Aadhaar),
             cg.AgencyId != null ? "agency" : cg.HospitalOrgId != null ? "hospital" : null,
             cg.AgencyId ?? cg.HospitalOrgId,
-            cg.Agency?.Name ?? cg.Hospital?.Name);
+            cg.Agency?.Name ?? cg.Hospital?.Name,
+            reviewerChecks);
 
     static bool ConfirmedEducation(CaregiverProfile cg) =>
         cg.Education.Any(e => e.DetailsMatch && e.DocumentId is > 0);
@@ -424,13 +451,13 @@ public class KycService
         {
             var a = await _db.Agencies.Include(x => x.Documents).Include(x => x.Country).Include(x => x.State).Include(x => x.District)
                 .FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
-            pack = MapOrg("agency", a);
+            pack = MapOrg("agency", a) with { ReviewerChecks = await LoadCheckDtosAsync(ReviewerSubjects.Agency, a.Id, ct) };
         }
         else
         {
             var h = await _db.Hospitals.Include(x => x.Documents).Include(x => x.Country).Include(x => x.State).Include(x => x.District)
                 .FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
-            pack = MapOrg("hospital", h);
+            pack = MapOrg("hospital", h) with { ReviewerChecks = await LoadCheckDtosAsync(ReviewerSubjects.Hospital, h.Id, ct) };
         }
         var staffQuery = kind == "agency"
             ? _db.Caregivers.AsNoTracking().Where(c => c.AgencyId == id)
@@ -450,18 +477,28 @@ public class KycService
         if (kind == "agency")
         {
             var a = await _db.Agencies.Include(x => x.Documents).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
-            if (req.Status == KycStatus.Passed) AssertPassOrg(CheckOf(a) with { RequireSubmit = true });
+            if (req.Status == KycStatus.Passed)
+                AssertPassOrg(CheckOf(a) with { RequireSubmit = true, ReviewerChecks = await LoadChecksAsync(ReviewerSubjects.Agency, a.Id, ct) });
             a.KycStatus = req.Status;
             a.KycReason = req.Status == KycStatus.Failed ? req.Reason!.Trim() : null;
-            if (req.Status == KycStatus.Failed) a.SubmittedAt = null;
+            if (req.Status == KycStatus.Failed)
+            {
+                a.SubmittedAt = null;
+                await ClearChecksAsync(ReviewerSubjects.Agency, a.Id, ct);
+            }
         }
         else
         {
             var h = await _db.Hospitals.Include(x => x.Documents).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new AppException("Not found.", 404);
-            if (req.Status == KycStatus.Passed) AssertPassOrg(CheckOf(h) with { RequireSubmit = true });
+            if (req.Status == KycStatus.Passed)
+                AssertPassOrg(CheckOf(h) with { RequireSubmit = true, ReviewerChecks = await LoadChecksAsync(ReviewerSubjects.Hospital, h.Id, ct) });
             h.KycStatus = req.Status;
             h.KycReason = req.Status == KycStatus.Failed ? req.Reason!.Trim() : null;
-            if (req.Status == KycStatus.Failed) h.SubmittedAt = null;
+            if (req.Status == KycStatus.Failed)
+            {
+                h.SubmittedAt = null;
+                await ClearChecksAsync(ReviewerSubjects.Hospital, h.Id, ct);
+            }
         }
         await _db.SaveChangesAsync(ct);
         await _access.AuditAsync(req.Status == KycStatus.Passed ? "org.verify.pass" : "org.verify.fail", null, ct);
@@ -492,14 +529,14 @@ public class KycService
             var a = await _db.Agencies.FirstAsync(x => x.Id == aid, ct);
             RequireOrgOpen(a.KycStatus, a.SubmittedAt);
             previous = await _db.OrgDocuments.Where(d => d.AgencyId == aid && d.Kind == norm).ToListAsync(ct);
-            Reopen(a);
+            await ReopenAgencyAsync(a, ct);
         }
         else
         {
             var h = await _db.Hospitals.FirstAsync(x => x.Id == hospitalId, ct);
             RequireOrgOpen(h.KycStatus, h.SubmittedAt);
             previous = await _db.OrgDocuments.Where(d => d.HospitalOrgId == hospitalId && d.Kind == norm).ToListAsync(ct);
-            Reopen(h);
+            await ReopenHospitalAsync(h, ct);
         }
         var (key, storedType) = await _photos.SaveAsync(content, ct, allowPdf: true);
         foreach (var row in previous)
@@ -579,14 +616,14 @@ public class KycService
             var agency = await _access.RequireAgencyAsync(ct);
             RequireOrgOpen(agency.KycStatus, agency.SubmittedAt);
             agency.Aadhaar.Stamp(result.Last4, result.ReferenceId, result.Name, now, _identity.Source);
-            Reopen(agency);
+            await ReopenAgencyAsync(agency, ct);
         }
         else if (_access.Current.Role == AppRoles.HospitalCoordinator)
         {
             var hospital = (await _access.RequireHospitalAsync(ct)).Hospital;
             RequireOrgOpen(hospital.KycStatus, hospital.SubmittedAt);
             hospital.Aadhaar.Stamp(result.Last4, result.ReferenceId, result.Name, now, _identity.Source);
-            Reopen(hospital);
+            await ReopenHospitalAsync(hospital, ct);
         }
         else throw new AppException("This login cannot verify Aadhaar.", 403);
         await _db.SaveChangesAsync(ct);
@@ -614,7 +651,7 @@ public class KycService
         cg.Nuid = LookupService.OptionalNuid(cg.Kind, req.Nuid);
         var hasCertificate = await _db.KycDocuments.AnyAsync(d => d.CaregiverId == cg.Id && d.Kind == "Certificate", ct);
         StampCouncil(cg, hasCertificate);
-        Reopen(cg);
+        await ReopenCaregiverAsync(cg, ct);
         await _db.SaveChangesAsync(ct);
     }
 
@@ -635,7 +672,7 @@ public class KycService
         cg.Aadhaar.Stamp(result.Last4, result.ReferenceId, result.Name, now, _identity.Source);
         cg.AadhaarConsent = true;
         cg.IdKind = IdentityKind.Aadhaar;
-        Reopen(cg);
+        await ReopenCaregiverAsync(cg, ct);
     }
 
     public async Task AddEducationAsync(string qualification, string institute, int year, Stream content, CancellationToken ct)
@@ -674,7 +711,7 @@ public class KycService
             Document = doc,
             DetailsMatch = true
         });
-        Reopen(cg);
+        await ReopenCaregiverAsync(cg, ct);
         await _db.SaveChangesAsync(ct);
     }
 
@@ -693,7 +730,7 @@ public class KycService
         if (row.DocumentId is null)
             throw new AppException("Upload the certificate before confirming it matches these details.");
         row.DetailsMatch = true;
-        Reopen(cg);
+        await ReopenCaregiverAsync(cg, ct);
         await _db.SaveChangesAsync(ct);
     }
 
@@ -737,7 +774,7 @@ public class KycService
             DetailsMatch = true
         });
         cg.IsFresher = false;
-        Reopen(cg);
+        await ReopenCaregiverAsync(cg, ct);
         await _db.SaveChangesAsync(ct);
     }
 
@@ -756,7 +793,7 @@ public class KycService
         if (row.DocumentId is null)
             throw new AppException("Upload the supporting document before confirming it matches these details.");
         row.DetailsMatch = true;
-        Reopen(cg);
+        await ReopenCaregiverAsync(cg, ct);
         await _db.SaveChangesAsync(ct);
     }
 
@@ -772,7 +809,7 @@ public class KycService
             agency.ClinicalLicenceAuthority = licence.Authority;
             agency.ClinicalLicenceExpiry = licence.Expiry;
             agency.ServicesSavedAt = DateTime.UtcNow;
-            Reopen(agency);
+            await ReopenAgencyAsync(agency, ct);
             await _db.SaveChangesAsync(ct);
             return await MyOrgKycAsync(ct);
         }
@@ -783,7 +820,7 @@ public class KycService
         hospital.ClinicalLicenceAuthority = licence.Authority;
         hospital.ClinicalLicenceExpiry = licence.Expiry;
         hospital.ServicesSavedAt = DateTime.UtcNow;
-        Reopen(hospital);
+        await ReopenHospitalAsync(hospital, ct);
         await _db.SaveChangesAsync(ct);
         return await MyOrgKycAsync(ct);
     }
@@ -798,7 +835,7 @@ public class KycService
             if (row.AgencyId != agency.Id) throw new AppException("Document not found.", 404);
             RequireOrgOpen(agency.KycStatus, agency.SubmittedAt);
             row.DetailsMatch = true;
-            Reopen(agency);
+            await ReopenAgencyAsync(agency, ct);
         }
         else if (_access.Current.Role == AppRoles.HospitalCoordinator)
         {
@@ -806,7 +843,7 @@ public class KycService
             if (row.HospitalOrgId != hospital.Id) throw new AppException("Document not found.", 404);
             RequireOrgOpen(hospital.KycStatus, hospital.SubmittedAt);
             row.DetailsMatch = true;
-            Reopen(hospital);
+            await ReopenHospitalAsync(hospital, ct);
         }
         else throw new AppException("Agency or hospital login required.", 403);
         await _db.SaveChangesAsync(ct);
@@ -824,7 +861,7 @@ public class KycService
             ?? throw new AppException("Caregiver profile not found.", 404);
         await RequireReadyForExperienceAsync(cg, ct);
         cg.IsFresher = isFresher;
-        Reopen(cg);
+        await ReopenCaregiverAsync(cg, ct);
         await _db.SaveChangesAsync(ct);
     }
 
@@ -881,25 +918,104 @@ public class KycService
         cg.CouncilCompletedAt ??= DateTime.UtcNow;
     }
 
-    static void Reopen(CaregiverProfile row)
+    async Task ReopenCaregiverAsync(CaregiverProfile row, CancellationToken ct)
     {
+        await ClearChecksAsync(ReviewerSubjects.Caregiver, row.Id, ct);
         if (row.KycStatus != KycStatus.Failed) return;
         row.KycStatus = KycStatus.Pending;
         row.KycReason = null;
     }
 
-    static void Reopen(Agency row)
+    async Task ReopenAgencyAsync(Agency row, CancellationToken ct)
     {
+        await ClearChecksAsync(ReviewerSubjects.Agency, row.Id, ct);
         if (row.KycStatus != KycStatus.Failed) return;
         row.KycStatus = KycStatus.Pending;
         row.KycReason = null;
     }
 
-    static void Reopen(HospitalOrg row)
+    async Task ReopenHospitalAsync(HospitalOrg row, CancellationToken ct)
     {
+        await ClearChecksAsync(ReviewerSubjects.Hospital, row.Id, ct);
         if (row.KycStatus != KycStatus.Failed) return;
         row.KycStatus = KycStatus.Pending;
         row.KycReason = null;
+    }
+
+    public async Task<List<ReviewerCheckDto>> SaveCaregiverCheckAsync(int caregiverId, ReviewerCheckRequest req, CancellationToken ct)
+    {
+        _access.RequireAdmin();
+        var exists = await _db.Caregivers.AnyAsync(c => c.Id == caregiverId, ct);
+        if (!exists) throw new AppException("Not found.", 404);
+        await SaveCheckAsync(ReviewerSubjects.Caregiver, caregiverId, req, CaregiverCheckKinds, ct);
+        return await LoadCheckDtosAsync(ReviewerSubjects.Caregiver, caregiverId, ct);
+    }
+
+    public async Task SaveCaregiverCheckForOrgAsync(int caregiverId, ReviewerCheckRequest req, CancellationToken ct)
+    {
+        await SaveCheckAsync(ReviewerSubjects.Caregiver, caregiverId, req, CaregiverCheckKinds, ct);
+    }
+
+    public async Task<List<ReviewerCheckDto>> SaveOrgCheckAsync(string kind, int id, ReviewerCheckRequest req, CancellationToken ct)
+    {
+        _access.RequireAdmin();
+        var subject = kind == "hospital" ? ReviewerSubjects.Hospital : kind == "agency" ? ReviewerSubjects.Agency : throw new AppException("Use agency or hospital.");
+        if (subject == ReviewerSubjects.Agency && !await _db.Agencies.AnyAsync(a => a.Id == id, ct))
+            throw new AppException("Not found.", 404);
+        if (subject == ReviewerSubjects.Hospital && !await _db.Hospitals.AnyAsync(h => h.Id == id, ct))
+            throw new AppException("Not found.", 404);
+        await SaveCheckAsync(subject, id, req, OrgCheckKinds, ct);
+        return await LoadCheckDtosAsync(subject, id, ct);
+    }
+
+    public Task<List<ReviewerCheck>> LoadChecksAsync(string subjectKind, int subjectId, CancellationToken ct) =>
+        _db.ReviewerChecks.Where(c => c.SubjectKind == subjectKind && c.SubjectId == subjectId).ToListAsync(ct);
+
+    public async Task<List<ReviewerCheckDto>> LoadCheckDtosAsync(string subjectKind, int subjectId, CancellationToken ct) =>
+        (await LoadChecksAsync(subjectKind, subjectId, ct))
+            .OrderBy(c => c.CheckKind)
+            .Select(c => new ReviewerCheckDto(c.CheckKind, c.Matched, c.Note, c.At))
+            .ToList();
+
+    public async Task ClearChecksAsync(string subjectKind, int subjectId, CancellationToken ct)
+    {
+        var rows = await _db.ReviewerChecks.Where(c => c.SubjectKind == subjectKind && c.SubjectId == subjectId).ToListAsync(ct);
+        if (rows.Count == 0) return;
+        _db.ReviewerChecks.RemoveRange(rows);
+    }
+
+    static readonly HashSet<string> CaregiverCheckKinds = [ReviewerCheckKinds.Identity, ReviewerCheckKinds.Pan, ReviewerCheckKinds.Nursing, ReviewerCheckKinds.PhysioCouncil];
+    static readonly HashSet<string> OrgCheckKinds = [ReviewerCheckKinds.Gstin, ReviewerCheckKinds.Pan, ReviewerCheckKinds.Cin, ReviewerCheckKinds.ClinicalLicence];
+
+    async Task SaveCheckAsync(string subjectKind, int subjectId, ReviewerCheckRequest req, HashSet<string> allowed, CancellationToken ct)
+    {
+        var kind = (req.Kind ?? "").Trim();
+        if (!allowed.Contains(kind)) throw new AppException("Use a known reviewer check.");
+        var note = string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim();
+        if (note is { Length: > 400 }) throw new AppException("Keep the note under 400 characters.");
+        var row = await _db.ReviewerChecks.FirstOrDefaultAsync(c => c.SubjectKind == subjectKind && c.SubjectId == subjectId && c.CheckKind == kind, ct);
+        if (row is null)
+        {
+            _db.ReviewerChecks.Add(new ReviewerCheck
+            {
+                SubjectKind = subjectKind,
+                SubjectId = subjectId,
+                CheckKind = kind,
+                Matched = req.Matched,
+                Note = note,
+                ReviewerUserId = _access.RequireUser(),
+                At = DateTime.UtcNow
+            });
+        }
+        else
+        {
+            row.Matched = req.Matched;
+            row.Note = note;
+            row.ReviewerUserId = _access.RequireUser();
+            row.At = DateTime.UtcNow;
+        }
+        await _db.SaveChangesAsync(ct);
+        await _access.AuditAsync(req.Matched ? "kyc.check.match" : "kyc.check.mismatch", null, ct);
     }
 
     public async Task<OrgKycPackDto> UpdateOrgProfileAsync(OrgProfileRequest req, CancellationToken ct)
@@ -924,7 +1040,7 @@ public class KycService
             agency.Cin = cin;
             agency.Address = line;
             ApplyAddress(agency, addr);
-            Reopen(agency);
+            await ReopenAgencyAsync(agency, ct);
             await _db.SaveChangesAsync(ct);
             return await MyOrgKycAsync(ct);
         }
@@ -938,7 +1054,7 @@ public class KycService
         hospital.Cin = cin;
         hospital.Address = line;
         ApplyAddress(hospital, addr);
-        Reopen(hospital);
+        await ReopenHospitalAsync(hospital, ct);
         await _db.SaveChangesAsync(ct);
         return await MyOrgKycAsync(ct);
     }
@@ -957,7 +1073,7 @@ public class KycService
             agency.AuthorisedPersonDesignation = designation;
             agency.AuthorisedPersonMobile = mobile;
             agency.AuthorisedPersonEmail = email;
-            Reopen(agency);
+            await ReopenAgencyAsync(agency, ct);
             await _db.SaveChangesAsync(ct);
             return await MyOrgKycAsync(ct);
         }
@@ -967,7 +1083,7 @@ public class KycService
         hospital.AuthorisedPersonDesignation = designation;
         hospital.AuthorisedPersonMobile = mobile;
         hospital.AuthorisedPersonEmail = email;
-        Reopen(hospital);
+        await ReopenHospitalAsync(hospital, ct);
         await _db.SaveChangesAsync(ct);
         return await MyOrgKycAsync(ct);
     }
@@ -999,9 +1115,12 @@ public class KycService
         return await MyOrgKycAsync(ct);
     }
 
+    public static bool TaxChanged(string? currentGstin, string? currentPan, string? gstin, string? pan) =>
+        !SameTax(currentGstin, gstin) || !SameTax(currentPan, pan);
+
     public static void ReopenOrgIfTaxChanged(Agency row, string? gstin, string? pan)
     {
-        if (SameTax(row.Gstin, gstin) && SameTax(row.Pan, pan)) return;
+        if (!TaxChanged(row.Gstin, row.Pan, gstin, pan)) return;
         if (row.SubmittedAt is null && row.KycStatus != KycStatus.Passed) return;
         row.KycStatus = KycStatus.Pending;
         row.KycReason = null;
@@ -1010,7 +1129,7 @@ public class KycService
 
     public static void ReopenOrgIfTaxChanged(HospitalOrg row, string? gstin, string? pan)
     {
-        if (SameTax(row.Gstin, gstin) && SameTax(row.Pan, pan)) return;
+        if (!TaxChanged(row.Gstin, row.Pan, gstin, pan)) return;
         if (row.SubmittedAt is null && row.KycStatus != KycStatus.Passed) return;
         row.KycStatus = KycStatus.Pending;
         row.KycReason = null;
@@ -1081,4 +1200,5 @@ public record OrgKycCheck(
     string? Name, string? LegalName, string? EntityType, string? Pan, string? Gstin, string? Cin, string? Pincode, string? Line1,
     string? AuthorisedPersonName, string? AuthorisedPersonDesignation, string? AuthorisedPersonMobile, string? AuthorisedPersonEmail,
     bool ClaimsClinicalNursing, string? LicenceNo, string? LicenceAuthority, DateTime? LicenceExpiry,
-    DateTime? ServicesSavedAt, IEnumerable<OrgDocument> Documents, DateTime? SubmittedAt, bool RequireSubmit = true);
+    DateTime? ServicesSavedAt, IEnumerable<OrgDocument> Documents, DateTime? SubmittedAt, bool RequireSubmit = true,
+    IEnumerable<ReviewerCheck>? ReviewerChecks = null);

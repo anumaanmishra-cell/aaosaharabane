@@ -8,6 +8,7 @@ import { aadhaarSourceLabel } from "../components/OfflineAadhaarForm";
 import { caregiverKind, kycStatus, type KycDocDto, type OrgKycPackDto, type OrgKycQueueDto } from "../api/types";
 import { DocTile, DocumentViewer } from "./AdminKycPages";
 import { OrgKycStages, cinRequired, orgSubmitBlockers } from "../components/OrgKycStages";
+import { ReviewerCheckList, orgCheckItems, orgReviewerBlockers } from "../components/ReviewerChecks";
 
 function tone(status: number): "amber" | "emerald" | "red" {
   if (status === 1) return "emerald";
@@ -124,6 +125,13 @@ export function AdminOrgPack() {
       <p className="text-sm text-slate-600">Submitted {pack.submittedAt ? pack.submittedAt.slice(0, 10) : "not yet"}</p>
       <p className="text-sm text-slate-600">Signer Aadhaar {pack.signerAadhaar ?? "—"} · {aadhaarSourceLabel(pack.aadhaarSource)}{pack.aadhaarVerifiedName ? ` · ${pack.aadhaarVerifiedName}` : ""}{pack.aadhaarVerifiedAt ? ` · ${pack.aadhaarVerifiedAt.slice(0, 10)}` : ""}</p>
       <OrgPassChecklist pack={pack} />
+      <ReviewerCheckList
+        items={orgCheckItems(pack)}
+        checks={pack.reviewerChecks}
+        savePath={`/admin/orgs/${kind}/${id}/checks`}
+        locked={pack.status === 1}
+        onSaved={() => load().catch((e) => setError(e instanceof Error ? e.message : "Failed"))}
+      />
       <section>
         <h3 className="mb-2 font-semibold text-slate-900">Documents</h3>
         {pack.documents.length === 0 ? (
@@ -215,6 +223,7 @@ function OrgPassChecklist({ pack }: { pack: OrgKycPackDto }) {
   if (!pack.submittedAt) blocks.unshift("The organisation submits the application");
   if (cinRequired(pack.entityType) && !pack.cin?.trim() && !blocks.includes("Save the CIN or LLPIN."))
     blocks.push("CIN or LLPIN");
+  blocks.push(...orgReviewerBlockers(pack));
   if (blocks.length === 0) return <p className="text-sm text-emerald-700">Nothing is blocking Pass.</p>;
   return (
     <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">

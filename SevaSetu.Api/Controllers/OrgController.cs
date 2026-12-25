@@ -32,6 +32,10 @@ public class OrgController(CareOrgService org) : ControllerBase
         return Ok();
     }
 
+    [HttpPost("kyc/{id:int}/checks")]
+    public async Task<ActionResult<List<ReviewerCheckDto>>> KycCheck(int id, ReviewerCheckRequest req, CancellationToken ct)
+        => Ok(await org.SaveKycCheckAsync(id, req, ct));
+
     [HttpPost("staff/{id:int}/kyc")]
     [RequestSizeLimit(5_000_000)]
     public async Task<IActionResult> UploadStaffKyc(int id, IFormFile file, [FromForm] string kind, CancellationToken ct)

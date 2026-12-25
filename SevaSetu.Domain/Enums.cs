@@ -21,6 +21,24 @@ public static class CareKinds
     public static bool IsNursing(CaregiverKind kind) => kind == CaregiverKind.Nurse;
     public static bool IsSupport(CaregiverKind kind) => kind is CaregiverKind.Attendant or CaregiverKind.Ayah;
 }
+
+public static class ReviewerSubjects
+{
+    public const string Caregiver = "caregiver";
+    public const string Agency = "agency";
+    public const string Hospital = "hospital";
+}
+
+public static class ReviewerCheckKinds
+{
+    public const string Identity = "identity";
+    public const string Pan = "pan";
+    public const string Nursing = "nursing";
+    public const string PhysioCouncil = "physioCouncil";
+    public const string Gstin = "gstin";
+    public const string Cin = "cin";
+    public const string ClinicalLicence = "clinicalLicence";
+}
 public enum CareMode { Hourly = 0, TwelveHour = 1, LiveIn = 2 }
 public enum RequestStatus { Open = 0, Accepted = 1, Declined = 2, Cancelled = 3, Booked = 4 }
 public enum VisitStatus { Scheduled = 0, CheckedIn = 1, CheckedOut = 2, NoShow = 3, Cancelled = 4 }

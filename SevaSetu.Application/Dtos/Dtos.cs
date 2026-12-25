@@ -20,6 +20,8 @@ public record RegisterHospitalRequest(string FullName, string Phone, string Pass
 public record RegisterElderRequest(string FullName, string Phone, string Password, AddressInput Address, string? Aadhaar, int Age, string? Gender, string? Conditions, string? Allergies, bool AcceptedTerms = false, bool AadhaarConsent = false, string? IdKind = null, string? AltIdNumber = null, bool ConsentHealth = false, bool ConsentPhotos = false, bool ConsentWhatsApp = false);
 
 public record KycDecisionRequest(KycStatus Status, string? Reason);
+public record ReviewerCheckRequest(string Kind, bool Matched, string? Note);
+public record ReviewerCheckDto(string Kind, bool Matched, string? Note, DateTime At);
 public record KycDocDto(int Id, string Kind, string Label, string? ContentType, bool DetailsMatch = false);
 public record EducationDto(int Id, string Qualification, string Institute, int YearCompleted, int? DocumentId, bool DetailsMatch);
 public record ExperienceDto(int Id, string Employer, string RoleTitle, DateTime StartedOn, DateTime? EndedOn, int? DocumentId, bool DetailsMatch);
@@ -79,7 +81,8 @@ public record AdminKycPackDto(
     bool OfflineEkycDone = false,
     string? OrgKind = null,
     int? OrgId = null,
-    string? OrgName = null);
+    string? OrgName = null,
+    List<ReviewerCheckDto>? ReviewerChecks = null);
 public record DisableUserRequest(string UserId, bool IsActive);
 public record AdminUserDto(string Id, string FullName, string Email, string Phone, bool IsActive, string Role);
 public record OrgKycQueueDto(string Kind, int Id, string Name, string City, KycStatus Status, int DocumentCount, DateTime? SubmittedAt = null);
@@ -89,7 +92,8 @@ public record OrgKycPackDto(
     string? EntityType = null, string? AuthorisedPersonName = null, string? AuthorisedPersonDesignation = null, string? AuthorisedPersonMobile = null, string? AuthorisedPersonEmail = null,
     DateTime? ClinicalLicenceExpiry = null, DateTime? ServicesSavedAt = null, DateTime? SubmittedAt = null,
     string? Address = null, string? City = null, string? Pincode = null, string? HouseNumber = null, string? Line1 = null, string? Line2 = null, string? Nearby = null,
-    int? CountryId = null, int? StateId = null, int? DistrictId = null, string? ContactName = null, string? ContactPhone = null);
+    int? CountryId = null, int? StateId = null, int? DistrictId = null, string? ContactName = null, string? ContactPhone = null,
+    List<ReviewerCheckDto>? ReviewerChecks = null);
 public record ShareHospitalRequest(int ElderId, int HospitalId);
 public record HospitalPickDto(int Id, string Name, string City, KycStatus KycStatus);
 public record DeleteAccountRequest(bool Confirm);

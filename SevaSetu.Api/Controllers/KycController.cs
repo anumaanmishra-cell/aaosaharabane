@@ -32,6 +32,10 @@ public class KycController(KycService kyc) : ControllerBase
         await kyc.SetKycAsync(caregiverId, req, ct);
         return Ok();
     }
+    [HttpPost("admin/kyc/{caregiverId:int}/checks")]
+    [Authorize(Roles = AppRoles.PlatformAdmin)]
+    public async Task<ActionResult<List<ReviewerCheckDto>>> CaregiverCheck(int caregiverId, ReviewerCheckRequest req, CancellationToken ct)
+        => Ok(await kyc.SaveCaregiverCheckAsync(caregiverId, req, ct));
     [HttpGet("me/kyc")]
     [Authorize(Roles = AppRoles.Caregiver)]
     public async Task<ActionResult<MyKycDto>> MyKyc(CancellationToken ct) => Ok(await kyc.MyKycAsync(ct));
@@ -153,6 +157,10 @@ public class KycController(KycService kyc) : ControllerBase
         await kyc.SetOrgKycAsync(kind, id, req, ct);
         return Ok();
     }
+    [HttpPost("admin/orgs/{kind}/{id:int}/checks")]
+    [Authorize(Roles = AppRoles.PlatformAdmin)]
+    public async Task<ActionResult<List<ReviewerCheckDto>>> OrgCheck(string kind, int id, ReviewerCheckRequest req, CancellationToken ct)
+        => Ok(await kyc.SaveOrgCheckAsync(kind, id, req, ct));
     [HttpGet("me/org-kyc")]
     [Authorize(Roles = $"{AppRoles.AgencyAdmin},{AppRoles.HospitalCoordinator}")]
     public async Task<ActionResult<OrgKycPackDto>> MyOrgKyc(CancellationToken ct) => Ok(await kyc.MyOrgKycAsync(ct));

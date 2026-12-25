@@ -131,7 +131,14 @@ public class CareOrgService
             ?? throw new AppException("Not found.", 404);
         if (!OwnsStaff(cg, org)) throw new AppException("Not found.", 404);
         var docs = cg.Documents.OrderByDescending(d => d.Id).Select(d => new KycDocDto(d.Id, d.Kind, d.Label, d.ContentType, false)).ToList();
-        return KycService.MapKycPack(cg, docs);
+        return KycService.MapKycPack(cg, docs, await _kyc.LoadCheckDtosAsync(ReviewerSubjects.Caregiver, cg.Id, ct));
+    }
+
+    public async Task<List<ReviewerCheckDto>> SaveKycCheckAsync(int caregiverId, ReviewerCheckRequest req, CancellationToken ct)
+    {
+        await OwnStaffAsync(caregiverId, ct);
+        await _kyc.SaveCaregiverCheckForOrgAsync(caregiverId, req, ct);
+        return await _kyc.LoadCheckDtosAsync(ReviewerSubjects.Caregiver, caregiverId, ct);
     }
 
     public async Task SetKycAsync(int caregiverId, KycDecisionRequest req, CancellationToken ct)
@@ -146,9 +153,11 @@ public class CareOrgService
         if (req.Status == KycStatus.Failed && string.IsNullOrWhiteSpace(req.Reason))
             throw new AppException("Write a reason when KYC fails.");
         if (req.Status == KycStatus.Passed)
-            KycService.AssertPassCaregiver(cg);
+            KycService.AssertPassCaregiver(cg, await _kyc.LoadChecksAsync(ReviewerSubjects.Caregiver, cg.Id, ct));
         cg.KycStatus = req.Status;
         cg.KycReason = req.Status == KycStatus.Failed ? req.Reason!.Trim() : null;
+        if (req.Status == KycStatus.Failed)
+            await _kyc.ClearChecksAsync(ReviewerSubjects.Caregiver, cg.Id, ct);
         await _db.SaveChangesAsync(ct);
         await _care.AuditAsync(req.Status == KycStatus.Passed ? "org.kyc.pass" : "org.kyc.fail", null, ct);
     }
