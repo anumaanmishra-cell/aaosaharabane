@@ -49,6 +49,10 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext, I
     public DbSet<ReviewerCheck> ReviewerChecks => Set<ReviewerCheck>();
     public DbSet<HospitalElderShare> HospitalElderShares => Set<HospitalElderShare>();
     public DbSet<DataAccessLog> DataAccessLogs => Set<DataAccessLog>();
+    public DbSet<WoundNote> WoundNotes => Set<WoundNote>();
+    public DbSet<FamilyNotice> FamilyNotices => Set<FamilyNotice>();
+    public DbSet<DeskTicket> DeskTickets => Set<DeskTicket>();
+    public DbSet<AdminOtp> AdminOtps => Set<AdminOtp>();
     public new DbSet<IdentityUserRole<string>> UserRoles => Set<IdentityUserRole<string>>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -141,8 +145,8 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext, I
             e.HasOne(x => x.Elder).WithMany(x => x.Episodes).HasForeignKey(x => x.ElderId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Agency).WithMany().HasForeignKey(x => x.AgencyId).OnDelete(DeleteBehavior.Restrict);
         });
-        builder.Entity<CareLog>().HasIndex(x => new { x.EpisodeId, x.LogDate }).IsUnique();
-        builder.Entity<VitalLog>().HasIndex(x => new { x.EpisodeId, x.LogDate }).IsUnique();
+        builder.Entity<CareLog>().HasIndex(x => new { x.EpisodeId, x.LogDate });
+        builder.Entity<VitalLog>().HasIndex(x => new { x.EpisodeId, x.LogDate });
         builder.Entity<Invoice>(e =>
         {
             e.HasOne(x => x.Episode).WithMany().HasForeignKey(x => x.EpisodeId).OnDelete(DeleteBehavior.Restrict);

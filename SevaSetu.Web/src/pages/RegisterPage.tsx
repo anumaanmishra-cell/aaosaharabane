@@ -174,7 +174,7 @@ export default function RegisterPage() {
           </>
         )}
         <AddressFields value={address} onChange={setAddress} />
-        <input type="password" className={field} placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
+        <input type="password" className={field} placeholder="Password: 8+ chars, upper, lower, digit" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
         {(role === "family" || role === "elder") && (
           <label className="flex items-start gap-2 text-sm text-slate-700">
             <input type="checkbox" checked={consentHealth} onChange={(e) => setConsentHealth(e.target.checked)} required={role === "elder"} />

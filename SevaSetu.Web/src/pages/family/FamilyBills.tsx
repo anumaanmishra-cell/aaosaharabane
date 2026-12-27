@@ -89,6 +89,11 @@ export function FamilyBills() {
         </button>
       </div>
       <AccountDeleteBar />
+      <Card className="space-y-2">
+        <p className="font-medium text-slate-800">Ask for a correction, export follow-up, or grievance</p>
+        <button className={btnSecondary} onClick={() => api.post("/me/tickets", { kind: "correction", detail: "Please correct my family record." }).then(() => setNotice("Request sent.")).catch((e) => setError(e.message))}>Request a correction</button>
+        <button className={btnSecondary} onClick={() => api.post("/me/tickets", { kind: "grievance", detail: "I want to raise a grievance." }).then(() => setNotice("Grievance sent.")).catch((e) => setError(e.message))}>Raise a grievance</button>
+      </Card>
       {rows.length === 0 ? (
         <EmptyState>No invoices yet.</EmptyState>
       ) : (

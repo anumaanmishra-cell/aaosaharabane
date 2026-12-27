@@ -18,7 +18,7 @@ public static class DbSeeder
         await db.Database.MigrateAsync();
 
         var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-        foreach (var role in new[] { AppRoles.Family, AppRoles.Caregiver, AppRoles.AgencyAdmin, AppRoles.HospitalCoordinator, AppRoles.PlatformAdmin, AppRoles.Elder })
+        foreach (var role in new[] { AppRoles.Family, AppRoles.Caregiver, AppRoles.AgencyAdmin, AppRoles.HospitalCoordinator, AppRoles.PlatformAdmin, AppRoles.PlatformVerifier, AppRoles.PlatformSupport, AppRoles.Elder })
         {
             if (!await roles.RoleExistsAsync(role))
                 await roles.CreateAsync(new IdentityRole(role));
@@ -30,6 +30,8 @@ public static class DbSeeder
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var env = scope.ServiceProvider.GetRequiredService<IHostEnvironment>();
         var config = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        if (env.IsStaging() && config.GetValue("Seed:StagingUsers", false))
+            await SeedStagingAccountsAsync(users, db, config);
         if (!env.IsDevelopment() || !config.GetValue("Seed:DemoUsers", false))
             return;
 
@@ -38,7 +40,7 @@ public static class DbSeeder
             var user = await users.FindByEmailAsync(email) ?? await users.FindByNameAsync(userName);
             if (user is null)
             {
-                user = new ApplicationUser { UserName = userName, Email = email, FullName = fullName, PhoneNumber = phone, EmailConfirmed = true, WhatsAppOptOut = true, AcceptedTermsAt = DateTime.UtcNow };
+                user = new ApplicationUser { UserName = userName, Email = email, FullName = fullName, PhoneNumber = phone, EmailConfirmed = true, LockoutEnabled = true, WhatsAppOptOut = true, AcceptedTermsAt = DateTime.UtcNow };
                 var result = await users.CreateAsync(user, password);
                 if (!result.Succeeded)
                     throw new InvalidOperationException(string.Join("; ", result.Errors.Select(e => e.Description)));
@@ -56,6 +58,7 @@ public static class DbSeeder
         var hospitalPassword = RequiredSeed(config, "Seed:HospitalPassword");
         var elderPassword = RequiredSeed(config, "Seed:ElderPassword");
         var admin = await EnsureUser("admin@sevasetu.local", "admin@sevasetu.local", "SevaSetu Admin", "9000000099", adminPassword, AppRoles.PlatformAdmin);
+        await EnsureUser("verifier@sevasetu.local", "verifier@sevasetu.local", "SevaSetu Verifier", "9000000098", adminPassword, AppRoles.PlatformVerifier);
         var familyUser = await EnsureUser("family@sevasetu.local", "9811100001", "Kavita Mehra", "9811100001", familyPassword, AppRoles.Family);
         var nurseUser = await EnsureUser("nurse@sevasetu.local", "9811100002", "Anita Nurse", "9811100002", caregiverPassword, AppRoles.Caregiver);
         var att1User = await EnsureUser("attendant@sevasetu.local", "9811100003", "Ramesh Attendant", "9811100003", caregiverPassword, AppRoles.Caregiver);
@@ -126,6 +129,14 @@ public static class DbSeeder
         foreach (var row in await db.Caregivers.Where(c => (c.Kind == CaregiverKind.Nurse || c.Kind == CaregiverKind.Physio) && c.CouncilNumber == null).ToListAsync())
             row.CouncilNumber = "DEL-NUR-1001";
         await db.SaveChangesAsync();
+        foreach (var cg in await db.Caregivers.Where(c => c.KycStatus == KycStatus.Passed).ToListAsync())
+        {
+            if (!await db.KycDocuments.AnyAsync(d => d.CaregiverId == cg.Id && d.Kind == "Police"))
+                db.KycDocuments.Add(new KycDocument { CaregiverId = cg.Id, Kind = "Police", Label = "Police verification letter" });
+            if (!await db.ReviewerChecks.AnyAsync(c => c.SubjectKind == ReviewerSubjects.Caregiver && c.SubjectId == cg.Id && c.CheckKind == ReviewerCheckKinds.Police))
+                db.ReviewerChecks.Add(new ReviewerCheck { SubjectKind = ReviewerSubjects.Caregiver, SubjectId = cg.Id, CheckKind = ReviewerCheckKinds.Police, Matched = true, Note = "Demo police letter on file" });
+        }
+        await db.SaveChangesAsync();
         if (string.IsNullOrEmpty(elder.UserId))
         {
             elder.UserId = elderUser.Id;
@@ -175,6 +186,57 @@ public static class DbSeeder
             db.Shifts.Add(new Shift { EpisodeId = liveEpisode.Id, CaregiverId = att1.Id, SlotStart = start, SlotEnd = start.AddHours(8) });
             await db.SaveChangesAsync();
         }
+    }
+
+    private static async Task SeedStagingAccountsAsync(UserManager<ApplicationUser> users, AppDbContext db, IConfiguration config)
+    {
+        var password = RequiredSeed(config, "Seed:StagingPassword");
+        async Task<ApplicationUser> Ensure(string email, string fullName, string phone, string role)
+        {
+            var user = await users.FindByEmailAsync(email);
+            if (user is null)
+            {
+                user = new ApplicationUser { UserName = email, Email = email, FullName = fullName, PhoneNumber = phone, EmailConfirmed = true, LockoutEnabled = true, WhatsAppOptOut = true, AcceptedTermsAt = DateTime.UtcNow };
+                var result = await users.CreateAsync(user, password);
+                if (!result.Succeeded)
+                    throw new InvalidOperationException(string.Join("; ", result.Errors.Select(e => e.Description)));
+                await users.AddToRoleAsync(user, role);
+            }
+            else if (!await users.IsInRoleAsync(user, role))
+                await users.AddToRoleAsync(user, role);
+            return user;
+        }
+
+        var familyUser = await Ensure("vapt-family@aaosaharabane.test", "VAPT Family", "9700000001", AppRoles.Family);
+        var nurseUser = await Ensure("vapt-nurse@aaosaharabane.test", "VAPT Nurse", "9700000002", AppRoles.Caregiver);
+        var agencyUser = await Ensure("vapt-agency@aaosaharabane.test", "VAPT Agency", "9700000003", AppRoles.AgencyAdmin);
+        var hospitalUser = await Ensure("vapt-hospital@aaosaharabane.test", "VAPT Hospital", "9700000004", AppRoles.HospitalCoordinator);
+        var adminUser = await Ensure("vapt-admin@aaosaharabane.test", "VAPT Admin", "9700000005", AppRoles.PlatformAdmin);
+        var verifierUser = await Ensure("vapt-verifier@aaosaharabane.test", "VAPT Verifier", "9700000006", AppRoles.PlatformVerifier);
+        var elderUser = await Ensure("vapt-elder@aaosaharabane.test", "VAPT Elder", "9700000007", AppRoles.Elder);
+        _ = adminUser;
+        _ = verifierUser;
+
+        if (!await db.Families.AnyAsync(f => f.UserId == familyUser.Id))
+            db.Families.Add(new FamilyProfile { UserId = familyUser.Id, Phone = "9700000001", City = "Delhi NCR" });
+        if (!await db.Agencies.AnyAsync(a => a.Name == "VAPT Agency"))
+            db.Agencies.Add(new Agency { Name = "VAPT Agency", City = "Delhi NCR", HourlyRate = 250, LiveInDayRate = 1800, KycStatus = KycStatus.Passed, Gstin = "07AABCU9603R1ZM", Pan = "AABCU9603R" });
+        if (!await db.Hospitals.AnyAsync(h => h.Name == "VAPT Hospital"))
+            db.Hospitals.Add(new HospitalOrg { Name = "VAPT Hospital", City = "Delhi NCR", KycStatus = KycStatus.Passed, Gstin = "07AABCU9603R1ZM", Pan = "AABCU9603R" });
+        await db.SaveChangesAsync();
+
+        var family = await db.Families.FirstAsync(f => f.UserId == familyUser.Id);
+        var agency = await db.Agencies.FirstAsync(a => a.Name == "VAPT Agency");
+        var hospital = await db.Hospitals.FirstAsync(h => h.Name == "VAPT Hospital");
+        if (!await db.Caregivers.AnyAsync(c => c.UserId == nurseUser.Id))
+            db.Caregivers.Add(new CaregiverProfile { UserId = nurseUser.Id, Phone = "9700000002", City = "Delhi NCR", Kind = CaregiverKind.Nurse, KycStatus = KycStatus.Passed, HourlyRate = 400, Years = 5, Languages = "Hindi, English" });
+        if (!await db.Caregivers.AnyAsync(c => c.UserId == agencyUser.Id))
+            db.Caregivers.Add(new CaregiverProfile { UserId = agencyUser.Id, Phone = "9700000003", City = "Delhi NCR", Kind = CaregiverKind.Attendant, AgencyId = agency.Id, KycStatus = KycStatus.Passed, HourlyRate = 0 });
+        if (!await db.HospitalCoordinators.AnyAsync(h => h.UserId == hospitalUser.Id))
+            db.HospitalCoordinators.Add(new HospitalCoordinator { UserId = hospitalUser.Id, HospitalOrgId = hospital.Id, Phone = "9700000004" });
+        if (!await db.Elders.AnyAsync(e => e.UserId == elderUser.Id))
+            db.Elders.Add(new Elder { FamilyId = family.Id, UserId = elderUser.Id, FullName = "VAPT Elder", Age = 78, Gender = "Male", Address = "Staging", City = "Delhi NCR", EmergencyContact = "9700000001", ConsentHealth = true });
+        await db.SaveChangesAsync();
     }
 
     private static async Task SeedRegisterRolesAsync(AppDbContext db)

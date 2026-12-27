@@ -25,6 +25,19 @@ public class VisitController(VisitService visit, IConfiguration config) : Contro
     [HttpPost("family/elders")]
     [Authorize(Roles = AppRoles.Family)]
     public async Task<ActionResult<ElderDto>> AddElder(ElderRequest req, CancellationToken ct) => Ok(await visit.AddElderAsync(req, ct));
+    [HttpPut("family/elders/{id:int}/consent")]
+    [Authorize(Roles = AppRoles.Family)]
+    public async Task<ActionResult<ElderDto>> Consent(int id, ConsentRequest req, CancellationToken ct) => Ok(await visit.SetElderConsentAsync(id, req, ct));
+    [HttpGet("episodes/{id:int}/caregivers")]
+    [Authorize]
+    public async Task<ActionResult<List<CaregiverCardDto>>> EpisodeCaregivers(int id, CancellationToken ct) => Ok(await visit.EpisodeCaregiversAsync(id, ct));
+    [HttpGet("episodes/{id:int}/caregivers/{caregiverId:int}/photo")]
+    [Authorize]
+    public async Task<IActionResult> CaregiverPhoto(int id, int caregiverId, CancellationToken ct)
+    {
+        var (content, type) = await visit.OpenCaregiverPhotoAsync(id, caregiverId, ct);
+        return SafeFiles.Result(this, content, type, SafeFiles.NameFor(type, $"caregiver-{caregiverId}"), false);
+    }
     [HttpPost("family/requests")]
     [Authorize(Roles = AppRoles.Family)]
     public async Task<ActionResult<CareRequestDto>> RequestCare(CreateCareRequest req, CancellationToken ct)
@@ -154,6 +167,12 @@ public class VisitController(VisitService visit, IConfiguration config) : Contro
     [HttpGet("family/sos")]
     [Authorize(Roles = AppRoles.Family)]
     public async Task<ActionResult<List<SosEventDto>>> FamilySos(CancellationToken ct) => Ok(await visit.FamilySosAsync(ct));
+    [HttpGet("desk/sos")]
+    [Authorize(Roles = $"{AppRoles.AgencyAdmin},{AppRoles.HospitalCoordinator}")]
+    public async Task<ActionResult<List<SosEventDto>>> DeskSos(CancellationToken ct) => Ok(await visit.DeskSosAsync(ct));
+    [HttpGet("desk/incidents")]
+    [Authorize(Roles = $"{AppRoles.AgencyAdmin},{AppRoles.HospitalCoordinator}")]
+    public async Task<ActionResult<List<IncidentDto>>> DeskIncidents(CancellationToken ct) => Ok(await visit.DeskIncidentsAsync(ct));
     [HttpGet("me/elder")]
     [Authorize(Roles = AppRoles.Elder)]
     public async Task<ActionResult<ElderMeDto>> MeElder(CancellationToken ct) => Ok(await visit.MyElderHomeAsync(ct));
@@ -241,13 +260,53 @@ public class VisitController(VisitService visit, IConfiguration config) : Contro
     public async Task<IActionResult> PhotoFile(int id, CancellationToken ct)
     {
         var (content, type) = await visit.OpenPhotoAsync(id, ct);
-        return File(content, type);
+        return SafeFiles.Result(this, content, type, SafeFiles.NameFor(type, $"photo-{id}"), false);
     }
     [HttpPost("hospital/packet")]
     [Authorize(Roles = AppRoles.HospitalCoordinator)]
     public async Task<IActionResult> Packet(HospitalPacketRequest req, CancellationToken ct)
     {
         await visit.HospitalStartAsync(req, ct);
+        return Ok();
+    }
+    [HttpGet("episodes/{id:int}/wounds")]
+    [Authorize]
+    public async Task<ActionResult<List<WoundNoteDto>>> Wounds(int id, CancellationToken ct) => Ok(await visit.WoundNotesAsync(id, ct));
+    [HttpPost("episodes/{id:int}/wounds")]
+    [Authorize]
+    public async Task<IActionResult> Wound(int id, WoundNoteRequest req, CancellationToken ct)
+    {
+        await visit.AddWoundNoteAsync(id, req.Note, ct);
+        return Ok();
+    }
+    [HttpGet("episodes/{id:int}/packet")]
+    [Authorize]
+    public async Task<ActionResult<HospitalPacketDto?>> PacketView(int id, CancellationToken ct) => Ok(await visit.PacketAsync(id, ct));
+    [HttpGet("episodes/{id:int}/packet/file")]
+    [Authorize]
+    public async Task<IActionResult> PacketFile(int id, CancellationToken ct)
+    {
+        var (content, type) = await visit.OpenDischargeFileAsync(id, ct);
+        return SafeFiles.Result(this, content, type, SafeFiles.NameFor(type, $"packet-{id}"), false);
+    }
+    [HttpPost("hospital/packet/file")]
+    [Authorize(Roles = AppRoles.HospitalCoordinator)]
+    [RequestSizeLimit(5_000_000)]
+    public async Task<IActionResult> PacketUpload([FromForm] int elderId, IFormFile file, CancellationToken ct)
+    {
+        if (file is null || file.Length == 0) return BadRequest(new { error = "Choose a discharge file." });
+        await using var stream = file.OpenReadStream();
+        await visit.SaveDischargeFileAsync(elderId, stream, ct);
+        return Ok();
+    }
+    [HttpGet("family/notices")]
+    [Authorize(Roles = AppRoles.Family)]
+    public async Task<ActionResult<List<FamilyNoticeDto>>> Notices(CancellationToken ct) => Ok(await visit.FamilyNoticesAsync(ct));
+    [HttpPost("mar/{id:int}/taken")]
+    [Authorize(Roles = AppRoles.Elder)]
+    public async Task<IActionResult> Taken(int id, CancellationToken ct)
+    {
+        await visit.MarkMarTakenAsync(id, ct);
         return Ok();
     }
     [HttpGet("hospital/visits")]

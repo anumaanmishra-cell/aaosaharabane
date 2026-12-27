@@ -17,6 +17,7 @@ public static class DependencyInjection
         services.AddScoped<BillingService>();
         services.AddSingleton<IIdentityCheck, OfflineXmlIdentityCheck>();
         services.AddScoped<CareOrgService>();
+        services.AddScoped<LaunchCheckService>();
         return services;
     }
 }

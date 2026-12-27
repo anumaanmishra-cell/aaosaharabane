@@ -26,7 +26,7 @@ public class KycService
 
     public async Task SetKycAsync(int caregiverId, KycDecisionRequest req, CancellationToken ct)
     {
-        _access.RequireAdmin();
+        _access.RequireKycDesk();
         var cg = await _db.Caregivers.Include(c => c.Documents).Include(c => c.Education).Include(c => c.Experience)
             .FirstOrDefaultAsync(c => c.Id == caregiverId, ct)
             ?? throw new AppException("Not found.", 404);
@@ -46,7 +46,7 @@ public class KycService
 
     public async Task<List<AdminKycQueueDto>> KycQueueAsync(int skip, int take, CancellationToken ct)
     {
-        _access.RequireAdmin();
+        _access.RequireKycDesk();
         take = Math.Clamp(take, 1, 100);
         skip = Math.Max(0, skip);
         return await _db.Caregivers.AsNoTracking()
@@ -79,7 +79,7 @@ public class KycService
 
     public async Task<AdminKycPackDto> AdminKycPackAsync(int caregiverId, CancellationToken ct)
     {
-        _access.RequireAdmin();
+        _access.RequireKycDesk();
         var cg = await _db.Caregivers.Include(c => c.User).Include(c => c.Documents)
             .Include(c => c.Education).Include(c => c.Experience)
             .Include(c => c.Country).Include(c => c.State).Include(c => c.District)
@@ -94,7 +94,7 @@ public class KycService
     {
         var row = await _db.KycDocuments.Include(d => d.Caregiver).FirstOrDefaultAsync(d => d.Id == id, ct)
             ?? throw new AppException("Document not found.", 404);
-        if (_access.Current.Role == AppRoles.PlatformAdmin) { }
+        if (_access.Current.Role is AppRoles.PlatformAdmin or AppRoles.PlatformVerifier) { }
         else if (_access.Current.Role == AppRoles.AgencyAdmin)
         {
             var agency = await _access.RequireAgencyAsync(ct);
@@ -129,15 +129,21 @@ public class KycService
 
     public async Task DisableAsync(string userId, bool active, CancellationToken ct)
     {
-        _access.RequireAdmin();
+        _access.RequireSupportDesk();
         var user = await _users.FindByIdAsync(userId) ?? throw new AppException("User not found.", 404);
         user.IsActive = active;
         await _users.UpdateAsync(user);
+        if (!active)
+        {
+            var tokens = await _db.RefreshTokens.Where(r => r.UserId == userId && !r.Revoked).ToListAsync(ct);
+            foreach (var token in tokens) token.Revoked = true;
+            await _db.SaveChangesAsync(ct);
+        }
     }
 
     public async Task<List<AuditDto>> AuditListAsync(CancellationToken ct)
     {
-        _access.RequireAdmin();
+        _access.RequireSupportDesk();
         var rows = await _db.AuditEvents.AsNoTracking().OrderByDescending(a => a.At).Take(200).ToListAsync(ct);
         var userIds = rows.Select(r => r.UserId).Where(id => !string.IsNullOrEmpty(id)).Distinct().ToList();
         var elderIds = rows.Where(r => r.ElderId != null).Select(r => r.ElderId!.Value).Distinct().ToList();
@@ -152,7 +158,8 @@ public class KycService
             a.ElderId,
             a.ElderId is int eid ? elders.GetValueOrDefault(eid) : null,
             a.Action,
-            a.At)).ToList();
+            a.At,
+            a.Ip)).ToList();
     }
 
     public async Task<FamilyExportDto> ExportAsync(CancellationToken ct)
@@ -167,16 +174,17 @@ public class KycService
             .ToList();
         var eids = episodes.Select(e => e.Id).ToList();
         var logs = await _db.CareLogs.Where(l => eids.Contains(l.EpisodeId))
-            .Select(l => new CareLogDto(l.Id, l.LogDate, l.ComfortScore, l.Meals, l.Mobility, l.Note))
+            .Select(l => new CareLogDto(l.Id, l.LogDate, l.ComfortScore, l.Meals, l.Mobility, l.Note, l.RecordedAt, l.AuthorUserId))
             .ToListAsync(ct);
         var mar = await _db.MarLines.Where(m => eids.Contains(m.EpisodeId))
-            .Select(m => new MarDto(m.Id, m.Drug, m.Dose, m.ScheduledAt, m.Status, m.WitnessName)).ToListAsync(ct);
+            .Select(m => new MarDto(m.Id, m.Drug, m.Dose, m.ScheduledAt, m.Status, m.WitnessName, m.RecordedAt, m.TakenByElder)).ToListAsync(ct);
         var vitals = await _db.VitalLogs.Where(v => eids.Contains(v.EpisodeId))
-            .Select(v => new VitalDto(v.Id, v.LogDate, v.Systolic, v.Diastolic, v.Pulse, v.TempC, v.Sugar)).ToListAsync(ct);
+            .Select(v => new VitalDto(v.Id, v.LogDate, v.Systolic, v.Diastolic, v.Pulse, v.TempC, v.Sugar, v.RecordedAt, v.AuthorUserId)).ToListAsync(ct);
         var incidents = await _db.Incidents.Where(i => eids.Contains(i.EpisodeId))
-            .Select(i => new IncidentDto(i.Id, i.Kind, i.Note, i.At)).ToListAsync(ct);
+            .Select(i => new IncidentDto(i.Id, i.Kind, i.Note, i.At, i.AuthorUserId)).ToListAsync(ct);
         var invoices = (await _db.Invoices.Where(i => eids.Contains(i.EpisodeId) && !i.IsCommission).ToListAsync(ct))
             .Select(CareAccess.MapInvoice).ToList();
+        await _access.AuditAsync("family.export", elders.FirstOrDefault()?.Id, ct);
         return new FamilyExportDto(elderDtos, episodeDtos, logs, mar, vitals, incidents, invoices);
     }
 
@@ -269,6 +277,8 @@ public class KycService
             throw new AppException("Pass is blocked until the caregiver says whether they are a fresher.");
         if (cg.IsFresher == false && !ConfirmedExperience(cg))
             throw new AppException("Pass is blocked until a work record is saved and confirmed to match the document.");
+        if (!cg.Documents.Any(d => d.Kind == "Police"))
+            throw new AppException("Pass is blocked until a police verification letter is uploaded.");
     }
 
     public static void AssertPassCaregiver(CaregiverProfile cg, IEnumerable<ReviewerCheck>? checks)
@@ -281,6 +291,7 @@ public class KycService
             RequireMatched(checks, ReviewerCheckKinds.Nursing, "Pass is blocked until the reviewer records that the nursing register matched.");
         if (cg.Kind == CaregiverKind.Physio)
             RequireMatched(checks, ReviewerCheckKinds.PhysioCouncil, "Pass is blocked until the reviewer records that the physiotherapy council certificate matched.");
+        RequireMatched(checks, ReviewerCheckKinds.Police, "Pass is blocked until the reviewer records that the police letter matched.");
     }
 
     public static void AssertSubmitOrg(OrgKycCheck check)
@@ -301,6 +312,17 @@ public class KycService
             RequireMatched(check.ReviewerChecks, ReviewerCheckKinds.Cin, "Pass is blocked until the reviewer records that CIN or LLPIN matched.");
         if (check.ClaimsClinicalNursing)
             RequireMatched(check.ReviewerChecks, ReviewerCheckKinds.ClinicalLicence, "Pass is blocked until the reviewer records that the clinical licence matched.");
+    }
+
+    public static void RequireAssignReady(CaregiverProfile cg, IEnumerable<ReviewerCheck>? checks)
+    {
+        if (cg.KycStatus != KycStatus.Passed)
+            throw new AppException("Staff KYC is not passed.");
+        if (cg.User is { IsActive: false })
+            throw new AppException("That account is disabled.");
+        if (!cg.Documents.Any(d => d.Kind == "Police"))
+            throw new AppException("Assign is blocked until a police verification letter is on the profile.");
+        RequireMatched(checks, ReviewerCheckKinds.Police, "Assign is blocked until the police letter is matched.");
     }
 
     static void RequireMatched(IEnumerable<ReviewerCheck>? checks, string kind, string message)
@@ -388,7 +410,7 @@ public class KycService
 
     public async Task<List<AdminUserDto>> AdminUsersAsync(CancellationToken ct)
     {
-        _access.RequireAdmin();
+        _access.RequireSupportDesk();
         var users = await _users.Users.AsNoTracking().OrderBy(u => u.FullName).Take(200)
             .Select(u => new { u.Id, u.FullName, u.Email, u.PhoneNumber, u.IsActive })
             .ToListAsync(ct);
@@ -409,6 +431,8 @@ public class KycService
         user.DeletionRequestedAt = DateTime.UtcNow;
         user.PhoneNumber = "deleted";
         await _users.UpdateAsync(user);
+        var tokens = await _db.RefreshTokens.Where(r => r.UserId == user.Id && !r.Revoked).ToListAsync(ct);
+        foreach (var token in tokens) token.Revoked = true;
         var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.UserId == user.Id, ct);
         if (cg is not null)
         {
@@ -427,7 +451,8 @@ public class KycService
 
     public async Task<List<OrgKycQueueDto>> OrgKycQueueAsync(int skip, int take, CancellationToken ct)
     {
-        _access.RequireAdmin();
+        if (_access.Current.Role is not (AppRoles.PlatformAdmin or AppRoles.PlatformVerifier or AppRoles.PlatformSupport))
+            throw new AppException("Admin desk only.", 403);
         take = Math.Clamp(take, 1, 100);
         skip = Math.Max(0, skip);
         var agencies = await _db.Agencies.AsNoTracking()
@@ -445,7 +470,7 @@ public class KycService
 
     public async Task<OrgKycPackDto> OrgKycPackAsync(string kind, int id, CancellationToken ct)
     {
-        _access.RequireAdmin();
+        _access.RequireKycDesk();
         OrgKycPackDto pack;
         if (kind == "agency")
         {
@@ -471,7 +496,7 @@ public class KycService
 
     public async Task SetOrgKycAsync(string kind, int id, KycDecisionRequest req, CancellationToken ct)
     {
-        _access.RequireAdmin();
+        _access.RequireKycDesk();
         if (req.Status is not (KycStatus.Passed or KycStatus.Failed)) throw new AppException("Use Pass or Fail.");
         if (req.Status == KycStatus.Failed && string.IsNullOrWhiteSpace(req.Reason)) throw new AppException("Write a reason when KYC fails.");
         if (kind == "agency")
@@ -553,7 +578,7 @@ public class KycService
     public async Task<(Stream Content, string ContentType, string FileName)> OpenOrgDocumentAsync(int id, CancellationToken ct)
     {
         var row = await _db.OrgDocuments.FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw new AppException("Document not found.", 404);
-        if (_access.Current.Role == AppRoles.PlatformAdmin) { }
+        if (_access.Current.Role is AppRoles.PlatformAdmin or AppRoles.PlatformVerifier) { }
         else if (_access.Current.Role == AppRoles.AgencyAdmin)
         {
             var agency = await _access.RequireAgencyAsync(ct);
@@ -944,7 +969,7 @@ public class KycService
 
     public async Task<List<ReviewerCheckDto>> SaveCaregiverCheckAsync(int caregiverId, ReviewerCheckRequest req, CancellationToken ct)
     {
-        _access.RequireAdmin();
+        _access.RequireKycDesk();
         var exists = await _db.Caregivers.AnyAsync(c => c.Id == caregiverId, ct);
         if (!exists) throw new AppException("Not found.", 404);
         await SaveCheckAsync(ReviewerSubjects.Caregiver, caregiverId, req, CaregiverCheckKinds, ct);
@@ -958,7 +983,7 @@ public class KycService
 
     public async Task<List<ReviewerCheckDto>> SaveOrgCheckAsync(string kind, int id, ReviewerCheckRequest req, CancellationToken ct)
     {
-        _access.RequireAdmin();
+        _access.RequireKycDesk();
         var subject = kind == "hospital" ? ReviewerSubjects.Hospital : kind == "agency" ? ReviewerSubjects.Agency : throw new AppException("Use agency or hospital.");
         if (subject == ReviewerSubjects.Agency && !await _db.Agencies.AnyAsync(a => a.Id == id, ct))
             throw new AppException("Not found.", 404);
@@ -984,7 +1009,7 @@ public class KycService
         _db.ReviewerChecks.RemoveRange(rows);
     }
 
-    static readonly HashSet<string> CaregiverCheckKinds = [ReviewerCheckKinds.Identity, ReviewerCheckKinds.Pan, ReviewerCheckKinds.Nursing, ReviewerCheckKinds.PhysioCouncil];
+    static readonly HashSet<string> CaregiverCheckKinds = [ReviewerCheckKinds.Identity, ReviewerCheckKinds.Pan, ReviewerCheckKinds.Nursing, ReviewerCheckKinds.PhysioCouncil, ReviewerCheckKinds.Police];
     static readonly HashSet<string> OrgCheckKinds = [ReviewerCheckKinds.Gstin, ReviewerCheckKinds.Pan, ReviewerCheckKinds.Cin, ReviewerCheckKinds.ClinicalLicence];
 
     async Task SaveCheckAsync(string subjectKind, int subjectId, ReviewerCheckRequest req, HashSet<string> allowed, CancellationToken ct)
@@ -1194,6 +1219,58 @@ public class KycService
             ClinicalLicenceExpiry: row.ClinicalLicenceExpiry, ServicesSavedAt: row.ServicesSavedAt, SubmittedAt: row.SubmittedAt,
             Address: row.Address, City: row.City, Pincode: row.Pincode, HouseNumber: row.HouseNumber, Line1: row.Line1, Line2: row.Line2, Nearby: row.Nearby,
             CountryId: row.CountryId, StateId: row.StateId, DistrictId: row.DistrictId);
+
+    public async Task<DeskTicketDto> OpenTicketAsync(DeskTicketRequest req, CancellationToken ct)
+    {
+        var kind = req.Kind.Trim().ToLowerInvariant();
+        if (kind is not ("export" or "correction" or "deletion" or "grievance"))
+            throw new AppException("Use export, correction, deletion, or grievance.");
+        if (string.IsNullOrWhiteSpace(req.Detail)) throw new AppException("Write the request.");
+        var row = new DeskTicket { UserId = _access.RequireUser(), Kind = kind, Detail = req.Detail.Trim() };
+        _db.DeskTickets.Add(row);
+        await _db.SaveChangesAsync(ct);
+        return new DeskTicketDto(row.Id, row.Kind, row.Detail, row.Status, row.OpenedAt, row.AcknowledgedAt, row.ClosedAt);
+    }
+
+    public async Task<List<DeskTicketDto>> TicketsAsync(CancellationToken ct)
+    {
+        _access.RequireSupportDesk();
+        return await _db.DeskTickets.OrderByDescending(t => t.Id).Take(100)
+            .Select(t => new DeskTicketDto(t.Id, t.Kind, t.Detail, t.Status, t.OpenedAt, t.AcknowledgedAt, t.ClosedAt))
+            .ToListAsync(ct);
+    }
+
+    public async Task AckTicketAsync(int id, bool close, CancellationToken ct)
+    {
+        _access.RequireSupportDesk();
+        var row = await _db.DeskTickets.FirstOrDefaultAsync(t => t.Id == id, ct) ?? throw new AppException("Not found.", 404);
+        row.AcknowledgedAt ??= DateTime.UtcNow;
+        if (close)
+        {
+            row.ClosedAt = DateTime.UtcNow;
+            row.Status = "closed";
+        }
+        else row.Status = "acknowledged";
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task SuspendOrgAsync(OrgSuspendRequest req, CancellationToken ct)
+    {
+        _access.RequireSupportDesk();
+        if (req.Kind == "agency")
+        {
+            var row = await _db.Agencies.FirstOrDefaultAsync(a => a.Id == req.Id, ct) ?? throw new AppException("Not found.", 404);
+            row.Suspended = req.Suspended;
+        }
+        else if (req.Kind == "hospital")
+        {
+            var row = await _db.Hospitals.FirstOrDefaultAsync(h => h.Id == req.Id, ct) ?? throw new AppException("Not found.", 404);
+            row.Suspended = req.Suspended;
+        }
+        else throw new AppException("Use agency or hospital.");
+        await _db.SaveChangesAsync(ct);
+        await _access.AuditAsync(req.Suspended ? "org.suspend" : "org.unsuspend", null, ct);
+    }
 }
 
 public record OrgKycCheck(

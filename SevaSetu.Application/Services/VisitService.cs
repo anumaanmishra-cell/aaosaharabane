@@ -67,7 +67,7 @@ public class VisitService
 
     public async Task<List<DirectoryAgencyDto>> SearchAgenciesAsync(string? city, string? q, CancellationToken ct)
     {
-        var listQuery = _db.Agencies.Where(a => a.KycStatus == KycStatus.Passed);
+        var listQuery = _db.Agencies.Where(a => a.KycStatus == KycStatus.Passed && !a.Suspended);
         if (!string.IsNullOrWhiteSpace(city)) listQuery = listQuery.Where(a => a.City.Contains(city));
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -118,8 +118,10 @@ public class VisitService
         if (req.InstantBook)
         {
             if (req.CaregiverId is not int cid) throw new AppException("Choose a caregiver to instant-book.");
-            var cg = await _db.Caregivers.Include(c => c.User).FirstOrDefaultAsync(c => c.Id == cid && c.KycStatus == KycStatus.Passed, ct)
+            var cg = await _db.Caregivers.Include(c => c.User).Include(c => c.Documents).FirstOrDefaultAsync(c => c.Id == cid && c.KycStatus == KycStatus.Passed, ct)
                 ?? throw new AppException("Caregiver is not available.");
+            if (!cg.User.IsActive) throw new AppException("That account is disabled.", 403);
+            KycService.RequireAssignReady(cg, await _db.ReviewerChecks.Where(x => x.SubjectKind == ReviewerSubjects.Caregiver && x.SubjectId == cg.Id).ToListAsync(ct));
             if (await _access.OverlapsAsync(cid, req.StartAt, req.EndAt, ct))
                 throw new AppException("That slot is not free.");
             var episode = await _access.EnsureEpisodeAsync(elder.Id, null, ct);
@@ -134,6 +136,11 @@ public class VisitService
             return CareAccess.MapRequest(booked, elder.FullName);
         }
 
+        if (req.AgencyId is int agencyId)
+        {
+            var agency = await _db.Agencies.FirstOrDefaultAsync(a => a.Id == agencyId && a.KycStatus == KycStatus.Passed && !a.Suspended, ct)
+                ?? throw new AppException("Agency is not available.");
+        }
         var row = new CareRequest
         {
             ElderId = elder.Id, CaregiverId = req.CaregiverId, AgencyId = req.AgencyId, Mode = req.Mode,
@@ -192,14 +199,15 @@ public class VisitService
             var agency = await _access.RequireAgencyAsync(ct);
             agencyId = agency.Id;
             caregiverId = staffCaregiverId ?? throw new AppException("Assign a staff caregiver.");
-            var staff = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == caregiverId && c.AgencyId == agency.Id, ct)
+            var staff = await _db.Caregivers.Include(c => c.User).Include(c => c.Documents).FirstOrDefaultAsync(c => c.Id == caregiverId && c.AgencyId == agency.Id, ct)
                 ?? throw new AppException("Staff not found.");
-            if (staff.KycStatus != KycStatus.Passed) throw new AppException("Staff KYC is not passed.");
+            KycService.RequireAssignReady(staff, await _db.ReviewerChecks.Where(x => x.SubjectKind == ReviewerSubjects.Caregiver && x.SubjectId == staff.Id).ToListAsync(ct));
         }
         else
         {
             var cg = await _access.RequireCaregiverAsync(ct);
-            if (cg.KycStatus != KycStatus.Passed) throw new AppException("KYC must be passed before accepting work.");
+            var ready = await _db.Caregivers.Include(c => c.User).Include(c => c.Documents).FirstAsync(c => c.Id == cg.Id, ct);
+            KycService.RequireAssignReady(ready, await _db.ReviewerChecks.Where(x => x.SubjectKind == ReviewerSubjects.Caregiver && x.SubjectId == ready.Id).ToListAsync(ct));
             caregiverId = cg.Id;
         }
         if (await _access.OverlapsAsync(caregiverId, req.StartAt, req.EndAt, ct))
@@ -223,10 +231,7 @@ public class VisitService
         else if (_access.Current.Role == AppRoles.Caregiver)
         {
             var cg = await _access.RequireCaregiverAsync(ct);
-            if (cg.AgencyId is int aid)
-                q = q.Where(e => e.AgencyId == aid || _db.Assignments.Any(a => a.EpisodeId == e.Id && a.CaregiverId == cg.Id && a.Active));
-            else
-                q = q.Where(e => _db.Assignments.Any(a => a.EpisodeId == e.Id && a.CaregiverId == cg.Id && a.Active));
+            q = q.Where(e => _db.Assignments.Any(a => a.EpisodeId == e.Id && a.CaregiverId == cg.Id && a.Active));
         }
         else if (_access.Current.Role == AppRoles.HospitalCoordinator)
         {
@@ -257,6 +262,12 @@ public class VisitService
         var e = await _access.EnsureEpisodeAccessAsync(episodeId, ct);
         if (_access.Current.Role is not (AppRoles.AgencyAdmin or AppRoles.Caregiver or AppRoles.HospitalCoordinator))
             throw new AppException("Only the care team can edit the plan.", 403);
+        if (_access.Current.Role == AppRoles.Caregiver)
+        {
+            var writer = await _access.RequireCaregiverAsync(ct);
+            if (CareKinds.IsSupport(writer.Kind))
+                throw new AppException("Attendants and ayahs cannot edit the care plan.", 403);
+        }
         e.PlanTemplate = string.IsNullOrWhiteSpace(req.PlanTemplate) ? "general" : req.PlanTemplate.Trim();
         e.PlanNotes = req.PlanNotes;
         await _db.SaveChangesAsync(ct);
@@ -297,23 +308,35 @@ public class VisitService
                 s.ReplacementRequestedAt,
                 s.Visit != null ? s.Visit.Status : null,
                 s.Visit != null ? s.Visit.CheckInAt : null,
-                s.Visit != null ? s.Visit.CheckOutAt : null))
+                s.Visit != null ? s.Visit.CheckOutAt : null,
+                s.Visit != null ? s.Visit.HandoverNote : null))
             .ToListAsync(ct);
     }
 
     public async Task CheckInAsync(int shiftId, string? note, CancellationToken ct)
     {
         var cg = await _access.RequireCaregiverAsync(ct);
-        var shift = await _db.Shifts.Include(s => s.Visit).FirstOrDefaultAsync(s => s.Id == shiftId && s.CaregiverId == cg.Id, ct)
-            ?? throw new AppException("Shift not found.", 404);
-        if (await _db.Visits.AnyAsync(v => v.Shift.CaregiverId == cg.Id && v.Status == VisitStatus.CheckedIn, ct))
-            throw new AppException("Finish the open visit before checking in again.");
-        var visit = shift.Visit ?? new Visit { ShiftId = shift.Id, Status = VisitStatus.Scheduled };
-        if (shift.Visit is null) _db.Visits.Add(visit);
-        visit.Status = VisitStatus.CheckedIn;
-        visit.CheckInAt = DateTime.UtcNow;
-        visit.Note = note;
-        await _db.SaveChangesAsync(ct);
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+            var shift = await _db.Shifts.Include(s => s.Visit).FirstOrDefaultAsync(s => s.Id == shiftId && s.CaregiverId == cg.Id, ct)
+                ?? throw new AppException("Shift not found.", 404);
+            if (shift.Visit?.Status == VisitStatus.CheckedIn)
+            {
+                await tx.CommitAsync(ct);
+                return;
+            }
+            if (await _db.Visits.AnyAsync(v => v.Shift.CaregiverId == cg.Id && v.Status == VisitStatus.CheckedIn, ct))
+                throw new AppException("Finish the open visit before checking in again.");
+            var visit = shift.Visit ?? new Visit { ShiftId = shift.Id, Status = VisitStatus.Scheduled };
+            if (shift.Visit is null) _db.Visits.Add(visit);
+            visit.Status = VisitStatus.CheckedIn;
+            visit.CheckInAt = DateTime.UtcNow;
+            visit.Note = note;
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        });
     }
 
     public async Task CheckOutAsync(int shiftId, string? note, CancellationToken ct)
@@ -323,10 +346,24 @@ public class VisitService
             ?? throw new AppException("Shift not found.", 404);
         if (shift.Visit is null || shift.Visit.Status != VisitStatus.CheckedIn)
             throw new AppException("Check in first.");
+        if (string.IsNullOrWhiteSpace(note))
+            throw new AppException("Write a handover note before check-out.");
         shift.Visit.Status = VisitStatus.CheckedOut;
         shift.Visit.CheckOutAt = DateTime.UtcNow;
-        if (!string.IsNullOrWhiteSpace(note)) shift.Visit.Note = note;
+        shift.Visit.Note = note.Trim();
+        shift.Visit.HandoverNote = note.Trim();
         await _db.SaveChangesAsync(ct);
+        await CloseAssignmentIfIdleAsync(shift.EpisodeId, shift.CaregiverId, ct);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    async Task CloseAssignmentIfIdleAsync(int episodeId, int caregiverId, CancellationToken ct)
+    {
+        var stillOpen = await _db.Shifts.AnyAsync(s => s.EpisodeId == episodeId && s.CaregiverId == caregiverId && s.Status == ShiftStatus.Planned
+            && (s.Visit == null || s.Visit.Status == VisitStatus.Scheduled || s.Visit.Status == VisitStatus.CheckedIn), ct);
+        if (stillOpen) return;
+        var rows = await _db.Assignments.Where(a => a.EpisodeId == episodeId && a.CaregiverId == caregiverId && a.Active).ToListAsync(ct);
+        foreach (var row in rows) row.Active = false;
     }
 
     public async Task MarkNoShowAsync(int shiftId, CancellationToken ct)
@@ -341,19 +378,30 @@ public class VisitService
         visit.Status = VisitStatus.NoShow;
         shift.ReplacementRequestedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
+        await CloseAssignmentIfIdleAsync(shift.EpisodeId, shift.CaregiverId, ct);
+        await _db.SaveChangesAsync(ct);
     }
 
     public async Task ReplaceShiftAsync(int shiftId, int newCaregiverId, CancellationToken ct)
     {
         var agency = await _access.RequireAgencyAsync(ct);
         var shift = await _db.Shifts.FirstOrDefaultAsync(s => s.Id == shiftId, ct) ?? throw new AppException("Shift not found.", 404);
-        var staff = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == newCaregiverId && c.AgencyId == agency.Id, ct)
+        var staff = await _db.Caregivers.Include(c => c.User).Include(c => c.Documents).FirstOrDefaultAsync(c => c.Id == newCaregiverId && c.AgencyId == agency.Id, ct)
             ?? throw new AppException("Staff not found.");
+        KycService.RequireAssignReady(staff, await _db.ReviewerChecks.Where(x => x.SubjectKind == ReviewerSubjects.Caregiver && x.SubjectId == staff.Id).ToListAsync(ct));
         if (await _access.OverlapsAsync(newCaregiverId, shift.SlotStart, shift.SlotEnd, ct))
             throw new AppException("Replacement overlaps another shift.");
         shift.Status = ShiftStatus.Replaced;
         shift.ReplacedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(ct);
+        await CloseAssignmentIfIdleAsync(shift.EpisodeId, shift.CaregiverId, ct);
         await _access.AssignAndShiftAsync(shift.EpisodeId, staff.Id, shift.SlotStart, shift.SlotEnd, ct);
+        var episode = await _db.Episodes.Include(e => e.Elder).FirstAsync(e => e.Id == shift.EpisodeId, ct);
+        _db.FamilyNotices.Add(new FamilyNotice
+        {
+            FamilyId = episode.Elder.FamilyId,
+            Message = $"Shift replaced. {staff.User.FullName} is now assigned. Open the episode for the verified caregiver card."
+        });
         await _db.SaveChangesAsync(ct);
     }
 
@@ -375,17 +423,17 @@ public class VisitService
     {
         if (req.ComfortScore is < 1 or > 10) throw new AppException("Comfort score must be 1 to 10.");
         await _access.EnsureEpisodeAccessAsync(episodeId, ct);
-        var day = IndiaTime.Today;
-        var log = await _db.CareLogs.FirstOrDefaultAsync(l => l.EpisodeId == episodeId && l.LogDate == day, ct);
-        if (log is null)
+        _db.CareLogs.Add(new CareLog
         {
-            log = new CareLog { EpisodeId = episodeId, LogDate = day };
-            _db.CareLogs.Add(log);
-        }
-        log.ComfortScore = req.ComfortScore;
-        log.Meals = req.Meals;
-        log.Mobility = req.Mobility;
-        log.Note = req.Note is { Length: > 200 } ? req.Note[..200] : req.Note;
+            EpisodeId = episodeId,
+            LogDate = IndiaTime.Today,
+            ComfortScore = req.ComfortScore,
+            Meals = req.Meals,
+            Mobility = req.Mobility,
+            Note = req.Note is { Length: > 200 } ? req.Note[..200] : req.Note,
+            AuthorUserId = _access.RequireUser(),
+            RecordedAt = DateTime.UtcNow
+        });
         await _db.SaveChangesAsync(ct);
     }
 
@@ -395,29 +443,106 @@ public class VisitService
         var from = IndiaTime.Today.AddDays(-14);
         return await _db.CareLogs.Where(l => l.EpisodeId == episodeId && l.LogDate >= from)
             .OrderByDescending(l => l.LogDate)
-            .Select(l => new CareLogDto(l.Id, l.LogDate, l.ComfortScore, l.Meals, l.Mobility, l.Note))
+            .Select(l => new CareLogDto(l.Id, l.LogDate, l.ComfortScore, l.Meals, l.Mobility, l.Note, l.RecordedAt, l.AuthorUserId))
             .ToListAsync(ct);
+    }
+
+    async Task RequireClinicalWriterAsync(CancellationToken ct)
+    {
+        if (_access.Current.Role != AppRoles.Caregiver)
+            throw new AppException("Only the assigned nurse or physio can record this.", 403);
+        var cg = await _access.RequireCaregiverAsync(ct);
+        if (CareKinds.IsSupport(cg.Kind))
+            throw new AppException("Attendants and ayahs cannot record vitals, wound notes, or incidents.", 403);
+    }
+
+    public async Task<List<WoundNoteDto>> WoundNotesAsync(int episodeId, CancellationToken ct)
+    {
+        await _access.EnsureEpisodeAccessAsync(episodeId, ct);
+        return await _db.WoundNotes.Where(w => w.EpisodeId == episodeId).OrderByDescending(w => w.At)
+            .Select(w => new WoundNoteDto(w.Id, w.Note, w.AuthorUserId, w.At)).ToListAsync(ct);
+    }
+
+    public async Task AddWoundNoteAsync(int episodeId, string note, CancellationToken ct)
+    {
+        var e = await _access.EnsureEpisodeAccessAsync(episodeId, ct);
+        await RequireClinicalWriterAsync(ct);
+        if (string.IsNullOrWhiteSpace(note)) throw new AppException("Write the wound note.");
+        _db.WoundNotes.Add(new WoundNote { EpisodeId = episodeId, Note = note.Trim(), AuthorUserId = _access.RequireUser() });
+        await _db.SaveChangesAsync(ct);
+        await _access.AuditAsync("wound.note", e.ElderId, ct);
+    }
+
+    public async Task<HospitalPacketDto?> PacketAsync(int episodeId, CancellationToken ct)
+    {
+        var e = await _access.EnsureEpisodeAccessAsync(episodeId, ct);
+        await _access.AuditAsync("packet.view", e.ElderId, ct);
+        var p = e.HospitalPacket;
+        return p is null ? null : new HospitalPacketDto(p.Diagnosis, p.Meds, p.FollowUpOn, p.DoctorName, p.DoctorRegNo, p.RedFlagNotes, p.DischargeFileKey != null);
+    }
+
+    public async Task SaveDischargeFileAsync(int elderId, Stream content, CancellationToken ct)
+    {
+        var h = await _access.RequireHospitalAsync(ct);
+        var episode = await _db.Episodes.Include(x => x.HospitalPacket).FirstOrDefaultAsync(x => x.ElderId == elderId && x.HospitalOrgId == h.HospitalOrgId && x.Active, ct)
+            ?? throw new AppException("Save the discharge packet first.");
+        if (episode.HospitalPacket is null) throw new AppException("Save the discharge packet first.");
+        var (key, type) = await _photos.SaveAsync(content, ct, allowPdf: true);
+        episode.HospitalPacket.DischargeFileKey = key;
+        episode.HospitalPacket.DischargeContentType = type;
+        await _db.SaveChangesAsync(ct);
+        await _access.AuditAsync("packet.file", elderId, ct);
+    }
+
+    public async Task<(Stream Content, string ContentType)> OpenDischargeFileAsync(int episodeId, CancellationToken ct)
+    {
+        var e = await _access.EnsureEpisodeAccessAsync(episodeId, ct);
+        if (e.HospitalPacket?.DischargeFileKey is null) throw new AppException("No discharge file.", 404);
+        await _access.AuditAsync("packet.download", e.ElderId, ct);
+        return await _photos.OpenAsync(e.HospitalPacket.DischargeFileKey, ct) ?? throw new AppException("File missing.", 404);
+    }
+
+    public async Task<List<FamilyNoticeDto>> FamilyNoticesAsync(CancellationToken ct)
+    {
+        var family = await _access.RequireFamilyAsync(ct);
+        return await _db.FamilyNotices.Where(n => n.FamilyId == family.Id).OrderByDescending(n => n.At).Take(30)
+            .Select(n => new FamilyNoticeDto(n.Id, n.Message, n.At)).ToListAsync(ct);
+    }
+
+    public async Task MarkMarTakenAsync(int marId, CancellationToken ct)
+    {
+        var elder = await _access.MyElderAsync(ct);
+        var row = await _db.MarLines.Include(m => m.Episode).FirstOrDefaultAsync(m => m.Id == marId && m.Episode.ElderId == elder.Id, ct)
+            ?? throw new AppException("Medicine not found.", 404);
+        row.TakenByElder = true;
+        await _db.SaveChangesAsync(ct);
     }
 
     public async Task SaveVitalAsync(int episodeId, SaveVitalRequest req, CancellationToken ct)
     {
-        await _access.EnsureEpisodeAccessAsync(episodeId, ct);
-        var day = IndiaTime.Today;
-        var row = await _db.VitalLogs.FirstOrDefaultAsync(v => v.EpisodeId == episodeId && v.LogDate == day, ct);
-        if (row is null)
+        var e = await _access.EnsureEpisodeAccessAsync(episodeId, ct);
+        await RequireClinicalWriterAsync(ct);
+        _db.VitalLogs.Add(new VitalLog
         {
-            row = new VitalLog { EpisodeId = episodeId, LogDate = day };
-            _db.VitalLogs.Add(row);
-        }
-        row.Systolic = req.Systolic; row.Diastolic = req.Diastolic; row.Pulse = req.Pulse; row.TempC = req.TempC; row.Sugar = req.Sugar;
+            EpisodeId = episodeId,
+            LogDate = IndiaTime.Today,
+            Systolic = req.Systolic,
+            Diastolic = req.Diastolic,
+            Pulse = req.Pulse,
+            TempC = req.TempC,
+            Sugar = req.Sugar,
+            AuthorUserId = _access.RequireUser(),
+            RecordedAt = DateTime.UtcNow
+        });
         await _db.SaveChangesAsync(ct);
+        await _access.AuditAsync("vitals.save", e.ElderId, ct);
     }
 
     public async Task<List<VitalDto>> VitalsAsync(int episodeId, CancellationToken ct)
     {
         await _access.EnsureEpisodeAccessAsync(episodeId, ct);
         return await _db.VitalLogs.Where(v => v.EpisodeId == episodeId).OrderByDescending(v => v.LogDate).Take(30)
-            .Select(v => new VitalDto(v.Id, v.LogDate, v.Systolic, v.Diastolic, v.Pulse, v.TempC, v.Sugar)).ToListAsync(ct);
+            .Select(v => new VitalDto(v.Id, v.LogDate, v.Systolic, v.Diastolic, v.Pulse, v.TempC, v.Sugar, v.RecordedAt, v.AuthorUserId)).ToListAsync(ct);
     }
 
     public async Task AddAdlAsync(int episodeId, string activity, CancellationToken ct)
@@ -443,10 +568,13 @@ public class VisitService
             throw new AppException("Only a KYC-passed nurse may record medicines.");
         if (string.IsNullOrWhiteSpace(cg.CouncilName) || string.IsNullOrWhiteSpace(cg.CouncilNumber))
             throw new AppException("State nursing council name and RN/RM number are required before recording medicines.");
+        if (string.IsNullOrWhiteSpace(req.Drug) || string.IsNullOrWhiteSpace(req.Dose))
+            throw new AppException("Enter the medicine and dose from the existing chart. Nurses record what was given. They do not prescribe.");
         _db.MarLines.Add(new MarLine
         {
             EpisodeId = episodeId, Drug = req.Drug.Trim(), Dose = req.Dose.Trim(),
-            ScheduledAt = req.ScheduledAt, Status = req.Status, WitnessName = req.WitnessName
+            ScheduledAt = req.ScheduledAt, Status = req.Status, WitnessName = req.WitnessName,
+            AuthorUserId = cg.UserId, RecordedAt = DateTime.UtcNow
         });
         await _db.SaveChangesAsync(ct);
     }
@@ -455,13 +583,14 @@ public class VisitService
     {
         await _access.EnsureEpisodeAccessAsync(episodeId, ct);
         return await _db.MarLines.Where(m => m.EpisodeId == episodeId).OrderByDescending(m => m.ScheduledAt).Take(50)
-            .Select(m => new MarDto(m.Id, m.Drug, m.Dose, m.ScheduledAt, m.Status, m.WitnessName)).ToListAsync(ct);
+            .Select(m => new MarDto(m.Id, m.Drug, m.Dose, m.ScheduledAt, m.Status, m.WitnessName, m.RecordedAt, m.TakenByElder)).ToListAsync(ct);
     }
 
     public async Task AddIncidentAsync(int episodeId, AddIncidentRequest req, CancellationToken ct)
     {
         var e = await _access.EnsureEpisodeAccessAsync(episodeId, ct);
-        _db.Incidents.Add(new Incident { EpisodeId = episodeId, Kind = req.Kind, Note = req.Note.Trim(), FamilyNotified = true });
+        await RequireClinicalWriterAsync(ct);
+        _db.Incidents.Add(new Incident { EpisodeId = episodeId, Kind = req.Kind, Note = req.Note.Trim(), FamilyNotified = true, AuthorUserId = _access.RequireUser() });
         await _db.SaveChangesAsync(ct);
         await _access.AuditAsync("incident", e.ElderId, ct);
     }
@@ -470,7 +599,7 @@ public class VisitService
     {
         await _access.EnsureEpisodeAccessAsync(episodeId, ct);
         return await _db.Incidents.Where(i => i.EpisodeId == episodeId).OrderByDescending(i => i.At)
-            .Select(i => new IncidentDto(i.Id, i.Kind, i.Note, i.At)).ToListAsync(ct);
+            .Select(i => new IncidentDto(i.Id, i.Kind, i.Note, i.At, i.AuthorUserId)).ToListAsync(ct);
     }
 
     public async Task SosAsync(int elderId, bool ok, CancellationToken ct)
@@ -487,8 +616,95 @@ public class VisitService
             if (mine.Id != elderId) throw new AppException("Elder not found.", 404);
         }
         else throw new AppException("SOS is for family or the elder.", 403);
+        var userId = _access.RequireUser();
+        var since = DateTime.UtcNow.AddMinutes(-1);
+        if (await _db.AuditEvents.AnyAsync(a => a.UserId == userId && (a.Action == "sos.raise" || a.Action == "sos.ok") && a.At >= since, ct))
+            throw new AppException("Wait a minute before sending SOS again.", 429);
         _db.SosEvents.Add(new SosEvent { ElderId = elderId, Ok = ok });
         await _db.SaveChangesAsync(ct);
+        await _access.AuditAsync(ok ? "sos.ok" : "sos.raise", elderId, ct);
+    }
+
+    public async Task<List<SosEventDto>> DeskSosAsync(CancellationToken ct)
+    {
+        IQueryable<SosEvent> q = _db.SosEvents.Include(s => s.Elder);
+        if (_access.Current.Role == AppRoles.AgencyAdmin)
+        {
+            var agency = await _access.RequireAgencyAsync(ct);
+            q = q.Where(s => _db.Episodes.Any(e => e.ElderId == s.ElderId && e.AgencyId == agency.Id));
+        }
+        else if (_access.Current.Role == AppRoles.HospitalCoordinator)
+        {
+            var h = await _access.RequireHospitalAsync(ct);
+            q = q.Where(s => _db.HospitalElderShares.Any(x => x.ElderId == s.ElderId && x.HospitalOrgId == h.HospitalOrgId)
+                || _db.Episodes.Any(e => e.ElderId == s.ElderId && e.HospitalOrgId == h.HospitalOrgId));
+        }
+        else throw new AppException("Agency or hospital desk only.", 403);
+        return await q.OrderByDescending(s => s.At).Take(50)
+            .Select(s => new SosEventDto(s.Id, s.ElderId, s.Elder.FullName, s.Ok, s.At, "not shared"))
+            .ToListAsync(ct);
+    }
+
+    public async Task<List<IncidentDto>> DeskIncidentsAsync(CancellationToken ct)
+    {
+        IQueryable<Incident> q = _db.Incidents.Include(i => i.Episode).ThenInclude(e => e.Elder);
+        if (_access.Current.Role == AppRoles.AgencyAdmin)
+        {
+            var agency = await _access.RequireAgencyAsync(ct);
+            q = q.Where(i => i.Episode.AgencyId == agency.Id);
+        }
+        else if (_access.Current.Role == AppRoles.HospitalCoordinator)
+        {
+            var h = await _access.RequireHospitalAsync(ct);
+            q = q.Where(i => i.Episode.HospitalOrgId == h.HospitalOrgId);
+        }
+        else throw new AppException("Agency or hospital desk only.", 403);
+        return await q.OrderByDescending(i => i.At).Take(50)
+            .Select(i => new IncidentDto(i.Id, i.Kind, i.Note, i.At, i.AuthorUserId))
+            .ToListAsync(ct);
+    }
+
+    public async Task<ElderDto> SetElderConsentAsync(int elderId, ConsentRequest req, CancellationToken ct)
+    {
+        var family = await _access.RequireFamilyAsync(ct);
+        var elder = await _db.Elders.FirstOrDefaultAsync(e => e.Id == elderId && e.FamilyId == family.Id, ct)
+            ?? throw new AppException("Elder not found.", 404);
+        elder.ConsentHealth = req.ConsentHealth;
+        elder.ConsentPhotos = req.ConsentPhotos;
+        await _db.SaveChangesAsync(ct);
+        await _access.AuditAsync(req.ConsentHealth ? "consent.health" : "consent.health.withdraw", elder.Id, ct);
+        return CareAccess.MapElder(elder);
+    }
+
+    public async Task<List<CaregiverCardDto>> EpisodeCaregiversAsync(int episodeId, CancellationToken ct)
+    {
+        await _access.EnsureEpisodeAccessAsync(episodeId, ct);
+        var ids = await _db.Assignments.Where(a => a.EpisodeId == episodeId && a.Active).Select(a => a.CaregiverId).Distinct().ToListAsync(ct);
+        var rows = await _db.Caregivers.Include(c => c.User).Include(c => c.Agency).Include(c => c.Documents)
+            .Where(c => ids.Contains(c.Id)).ToListAsync(ct);
+        var checks = await _db.ReviewerChecks.Where(c => c.SubjectKind == ReviewerSubjects.Caregiver && ids.Contains(c.SubjectId) && c.CheckKind == ReviewerCheckKinds.Police && c.Matched)
+            .Select(c => c.SubjectId).ToListAsync(ct);
+        return rows.Select(c =>
+        {
+            var photo = c.Documents.FirstOrDefault(d => d.Kind == "Selfie") ?? c.Documents.FirstOrDefault(d => d.Kind == "Id" || d.Kind == "Aadhaar");
+            var training = c.Kind == CaregiverKind.Nurse || c.Kind == CaregiverKind.Physio
+                ? (string.IsNullOrWhiteSpace(c.CouncilNumber) ? "Council number not on file" : "Council on file")
+                : "Training reviewed with KYC";
+            return new CaregiverCardDto(c.Id, c.User.FullName, (int)c.Kind, c.Agency?.Name, c.CouncilName, c.CouncilNumber, training,
+                c.Documents.Any(d => d.Kind == "Police"), checks.Contains(c.Id), photo?.Id);
+        }).ToList();
+    }
+
+    public async Task<(Stream Content, string ContentType)> OpenCaregiverPhotoAsync(int episodeId, int caregiverId, CancellationToken ct)
+    {
+        await _access.EnsureEpisodeAccessAsync(episodeId, ct);
+        var assigned = await _db.Assignments.AnyAsync(a => a.EpisodeId == episodeId && a.CaregiverId == caregiverId && a.Active, ct);
+        if (!assigned) throw new AppException("Caregiver not found.", 404);
+        var doc = await _db.KycDocuments.Where(d => d.CaregiverId == caregiverId && (d.Kind == "Selfie" || d.Kind == "Id" || d.Kind == "Aadhaar") && d.BlobKey != null)
+            .OrderBy(d => d.Kind == "Selfie" ? 0 : 1).FirstOrDefaultAsync(ct)
+            ?? throw new AppException("No photo on file.", 404);
+        var opened = await _photos.OpenAsync(doc.BlobKey!, ct) ?? throw new AppException("Photo missing.", 404);
+        return opened;
     }
 
     public async Task<List<SosEventDto>> FamilySosAsync(CancellationToken ct)
@@ -496,7 +712,7 @@ public class VisitService
         var family = await _access.RequireFamilyAsync(ct);
         return await _db.SosEvents.Where(s => s.Elder.FamilyId == family.Id)
             .OrderByDescending(s => s.At).Take(50)
-            .Select(s => new SosEventDto(s.Id, s.ElderId, s.Elder.FullName, s.Ok, s.At))
+            .Select(s => new SosEventDto(s.Id, s.ElderId, s.Elder.FullName, s.Ok, s.At, "not shared"))
             .ToListAsync(ct);
     }
 
@@ -505,7 +721,7 @@ public class VisitService
         var elder = await _access.MyElderAsync(ct);
         var sos = await _db.SosEvents.Where(s => s.ElderId == elder.Id)
             .OrderByDescending(s => s.At).Take(20)
-            .Select(s => new SosEventDto(s.Id, s.ElderId, elder.FullName, s.Ok, s.At))
+            .Select(s => new SosEventDto(s.Id, s.ElderId, elder.FullName, s.Ok, s.At, "not shared"))
             .ToListAsync(ct);
         var episodeId = await _db.Episodes.Where(e => e.ElderId == elder.Id && e.Active).OrderByDescending(e => e.Id).Select(e => (int?)e.Id).FirstOrDefaultAsync(ct);
         return new ElderMeDto(elder, sos, episodeId);
@@ -616,6 +832,8 @@ public class VisitService
     public async Task<PhotoDto> UploadEpisodePhotoAsync(int episodeId, Stream content, string contentType, string kind, CancellationToken ct)
     {
         var e = await _access.EnsureEpisodeAccessAsync(episodeId, ct);
+        if (string.Equals(kind, "Wound", StringComparison.OrdinalIgnoreCase))
+            await RequireClinicalWriterAsync(ct);
         if (!string.Equals(kind, "Wound", StringComparison.OrdinalIgnoreCase) && !string.Equals(kind, "Id", StringComparison.OrdinalIgnoreCase))
             throw new AppException("Kind must be Wound or Id.");
         if (!e.Elder.ConsentPhotos)
@@ -658,18 +876,24 @@ public class VisitService
         if (!shared) throw new AppException("The family has not shared this elder with your hospital.");
         var episode = await _access.EnsureEpisodeAsync(elder.Id, req.AgencyId, ct);
         episode.HospitalOrgId = h.HospitalOrgId;
+        if (string.IsNullOrWhiteSpace(req.DoctorName) || string.IsNullOrWhiteSpace(req.DoctorRegNo))
+            throw new AppException("Doctor name and medical council registration number are required.");
         if (episode.HospitalPacket is null)
-            _db.HospitalPackets.Add(new HospitalPacket { EpisodeId = episode.Id, Diagnosis = req.Diagnosis, Meds = req.Meds, FollowUpOn = req.FollowUpOn });
+            _db.HospitalPackets.Add(new HospitalPacket { EpisodeId = episode.Id, Diagnosis = req.Diagnosis, Meds = req.Meds, FollowUpOn = req.FollowUpOn, DoctorName = req.DoctorName.Trim(), DoctorRegNo = req.DoctorRegNo.Trim(), RedFlagNotes = req.RedFlagNotes });
         else
         {
             episode.HospitalPacket.Diagnosis = req.Diagnosis;
             episode.HospitalPacket.Meds = req.Meds;
             episode.HospitalPacket.FollowUpOn = req.FollowUpOn;
+            episode.HospitalPacket.DoctorName = req.DoctorName.Trim();
+            episode.HospitalPacket.DoctorRegNo = req.DoctorRegNo.Trim();
+            episode.HospitalPacket.RedFlagNotes = req.RedFlagNotes;
         }
         if (req.CaregiverId is int cid)
         {
-            var staff = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == cid && c.HospitalOrgId == h.HospitalOrgId && c.KycStatus == KycStatus.Passed, ct)
+            var staff = await _db.Caregivers.Include(c => c.User).Include(c => c.Documents).FirstOrDefaultAsync(c => c.Id == cid && c.HospitalOrgId == h.HospitalOrgId && c.KycStatus == KycStatus.Passed, ct)
                 ?? throw new AppException("Choose a KYC-passed caregiver from this hospital.");
+            KycService.RequireAssignReady(staff, await _db.ReviewerChecks.Where(x => x.SubjectKind == ReviewerSubjects.Caregiver && x.SubjectId == staff.Id).ToListAsync(ct));
             await _access.AssignAndShiftAsync(episode.Id, staff.Id, DateTime.UtcNow, DateTime.UtcNow.AddHours(12), ct);
         }
         await _db.SaveChangesAsync(ct);

@@ -30,4 +30,5 @@ public class HttpCurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 {
     public string? UserId => accessor.HttpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
     public string? Role => accessor.HttpContext?.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
+    public string? Ip => accessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
 }

@@ -11,6 +11,10 @@ namespace SevaSetu.Api.Controllers;
 [Route("api/v1")]
 public class BillingController(BillingService billing) : ControllerBase
 {
+    [HttpGet("family/quote")]
+    [Authorize(Roles = AppRoles.Family)]
+    public async Task<ActionResult<BookingQuoteDto>> Quote([FromQuery] int? caregiverId, [FromQuery] int? agencyId, [FromQuery] CareMode mode, [FromQuery] decimal hoursOrDays, CancellationToken ct)
+        => Ok(await billing.QuoteAsync(caregiverId, agencyId, mode, hoursOrDays, ct));
     [HttpPost("episodes/{id:int}/invoices")]
     [Authorize]
     public async Task<ActionResult<InvoiceDto>> Invoice(int id, IssueInvoiceRequest req, CancellationToken ct)
@@ -73,14 +77,14 @@ public class BillingController(BillingService billing) : ControllerBase
     public async Task<IActionResult> MyPaymentQr(CancellationToken ct)
     {
         var (content, type) = await billing.OpenMyPaymentQrAsync(ct);
-        return File(content, type);
+        return SafeFiles.Result(this, content, type, SafeFiles.NameFor(type, "payment-qr"), false);
     }
     [HttpGet("invoices/{id:int}/payment-qr")]
     [Authorize]
     public async Task<IActionResult> InvoicePaymentQr(int id, CancellationToken ct)
     {
         var (content, type) = await billing.OpenInvoicePaymentQrAsync(id, ct);
-        return File(content, type);
+        return SafeFiles.Result(this, content, type, SafeFiles.NameFor(type, $"payment-qr-{id}"), false);
     }
     [HttpPut("me/gst")]
     [Authorize(Roles = $"{AppRoles.AgencyAdmin},{AppRoles.Caregiver},{AppRoles.HospitalCoordinator}")]

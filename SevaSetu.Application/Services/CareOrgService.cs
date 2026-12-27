@@ -31,15 +31,50 @@ public class CareOrgService
         if (_current.Role == AppRoles.AgencyAdmin)
         {
             var agency = await _care.RequireAgencyAsync(ct);
+            if (agency.Suspended) throw new AppException("This organisation is suspended.", 403);
             return new OrgScope(agency.Id, null);
         }
         if (_current.Role == AppRoles.HospitalCoordinator)
         {
             var h = await _care.RequireHospitalAsync(ct);
+            if (h.Hospital.Suspended) throw new AppException("This organisation is suspended.", 403);
             return new OrgScope(null, h.HospitalOrgId);
         }
         throw new AppException("Agency or hospital login required.", 403);
     }
+
+    public async Task SaveOpsAsync(OrgOpsRequest req, CancellationToken ct)
+    {
+        var org = await RequireOrgAsync(ct);
+        if (org.AgencyId is int aid)
+        {
+            var row = await _db.Agencies.FirstAsync(a => a.Id == aid, ct);
+            row.ManpowerLicence = req.ManpowerLicence?.Trim();
+            row.SlaNote = req.SlaNote?.Trim();
+        }
+        else
+        {
+            var row = await _db.Hospitals.FirstAsync(h => h.Id == org.HospitalOrgId, ct);
+            row.ManpowerLicence = req.ManpowerLicence?.Trim();
+            row.SlaNote = req.SlaNote?.Trim();
+        }
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<object> OpsAsync(CancellationToken ct)
+    {
+        var org = await RequireOrgAsync(ct);
+        if (org.AgencyId is int aid)
+        {
+            var row = await _db.Agencies.FirstAsync(a => a.Id == aid, ct);
+            return new { row.ManpowerLicence, row.SlaNote, row.Suspended };
+        }
+        var hospital = await _db.Hospitals.FirstAsync(h => h.Id == org.HospitalOrgId, ct);
+        return new { hospital.ManpowerLicence, hospital.SlaNote, hospital.Suspended };
+    }
+
+    public Task<string?> HourWarningAsync(int caregiverId, DateTime start, DateTime end, CancellationToken ct) =>
+        _care.HourCapWarningAsync(caregiverId, start, end, ct);
 
     public IQueryable<CaregiverProfile> StaffQuery(OrgScope org) =>
         _db.Caregivers.Include(c => c.User).Where(c =>
@@ -76,7 +111,8 @@ public class CareOrgService
             Email = email,
             FullName = req.FullName.Trim(),
             PhoneNumber = phone,
-            EmailConfirmed = true
+            EmailConfirmed = true,
+            LockoutEnabled = true
         };
         var result = await _users.CreateAsync(user, req.Password);
         if (!result.Succeeded)
@@ -269,10 +305,10 @@ public class CareOrgService
             ?? throw new AppException("Elder not found.", 404);
         if (org.HospitalOrgId is int hid && !await _db.HospitalElderShares.AnyAsync(s => s.ElderId == elder.Id && s.HospitalOrgId == hid, ct))
             throw new AppException("The family has not shared this elder with your hospital.");
-        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.Id == req.CaregiverId, ct)
+        var cg = await _db.Caregivers.Include(c => c.User).Include(c => c.Documents).FirstOrDefaultAsync(c => c.Id == req.CaregiverId, ct)
             ?? throw new AppException("Caregiver not found.", 404);
         if (!OwnsStaff(cg, org)) throw new AppException("That caregiver is not on your staff.", 403);
-        if (cg.KycStatus != KycStatus.Passed) throw new AppException("Staff KYC is not passed.");
+        KycService.RequireAssignReady(cg, await _kyc.LoadChecksAsync(ReviewerSubjects.Caregiver, cg.Id, ct));
         if (await OverlapsAsync(cg.Id, req.StartAt, req.EndAt, ct))
             throw new AppException("That slot overlaps another shift.");
 

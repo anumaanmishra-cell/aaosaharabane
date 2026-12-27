@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using SevaSetu.Application;
 using SevaSetu.Application.Common;
 using SevaSetu.Infrastructure.Persistence;
+using SevaSetu.Infrastructure.Security;
 using SevaSetu.Infrastructure.Storage;
 using SevaSetu.Infrastructure.Workers;
 
@@ -27,15 +28,25 @@ public static class DependencyInjection
         services.AddScoped<IBillingStore>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddIdentityCore<ApplicationUser>(o =>
             {
+                o.Password.RequiredLength = 8;
+                o.Password.RequireDigit = true;
+                o.Password.RequireLowercase = true;
+                o.Password.RequireUppercase = true;
                 o.Password.RequireNonAlphanumeric = false;
+                o.Lockout.AllowedForNewUsers = true;
+                o.Lockout.MaxFailedAccessAttempts = 6;
+                o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
                 o.User.RequireUniqueEmail = true;
             })
             .AddRoles<IdentityRole>()
             .AddEntityFrameworkStores<AppDbContext>()
             .AddDefaultTokenProviders();
+        services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromHours(1));
         services.AddApplication();
         services.AddHttpClient();
+        services.AddSingleton<IFileScanner, FileScanner>();
         services.AddSingleton<IPhotoStore, PhotoStore>();
+        services.AddScoped<IOtpNotifier, OtpNotifier>();
         services.AddHostedService<VisitReminderWorker>();
         return services;
     }

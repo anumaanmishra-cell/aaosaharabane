@@ -135,6 +135,18 @@ public class OrgController(CareOrgService org) : ControllerBase
     public async Task<ActionResult<List<OrgFeedbackDto>>> Feedback([FromQuery] int? caregiverId, [FromQuery] string? q, CancellationToken ct)
         => Ok(await org.FeedbackAsync(caregiverId, q, ct));
 
+    [HttpGet("ops")]
+    public async Task<IActionResult> Ops(CancellationToken ct) => Ok(await org.OpsAsync(ct));
+    [HttpPut("ops")]
+    public async Task<IActionResult> SaveOps(OrgOpsRequest req, CancellationToken ct)
+    {
+        await org.SaveOpsAsync(req, ct);
+        return Ok();
+    }
+    [HttpGet("hour-warning")]
+    public async Task<IActionResult> HourWarning([FromQuery] int caregiverId, [FromQuery] DateTime start, [FromQuery] DateTime end, CancellationToken ct)
+        => Ok(new { warning = await org.HourWarningAsync(caregiverId, start, end, ct) });
+
     [HttpGet("invoices")]
     public async Task<ActionResult<List<InvoiceDto>>> Invoices([FromQuery] string? q, [FromQuery] PaymentStatus? paymentStatus, [FromQuery] int? elderId, CancellationToken ct)
         => Ok(await org.InvoicesAsync(q, paymentStatus, elderId, ct));

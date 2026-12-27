@@ -41,16 +41,20 @@ export function AgencyHome() {
   const [qty, setQty] = useState("1");
   const [elderId, setElderId] = useState("");
   const [error, setError] = useState("");
+  const [sos, setSos] = useState<SosEventDto[]>([]);
+  const [incidents, setIncidents] = useState<IncidentDto[]>([]);
   const { t } = useT();
 
   async function load() {
-    const [o, s, sh, b, c, e] = await Promise.all([
+    const [o, s, sh, b, c, e, alerts, incidentsRes] = await Promise.all([
       api.get("/agency/occupancy"),
       api.get<{ id: number; fullName: string; kind: number; kycStatus: number }[]>("/agency/staff"),
       api.get<ShiftDto[]>("/shifts"),
       api.get<{ id: number; name: string; city: string }[]>("/agency/branches"),
       api.get<{ id: number; elderId: number; item: string; quantity: number }[]>("/agency/consumables"),
-      api.get<EpisodeDto[]>("/episodes")
+      api.get<EpisodeDto[]>("/episodes"),
+      api.get<SosEventDto[]>("/desk/sos"),
+      api.get<IncidentDto[]>("/desk/incidents")
     ]);
     setOcc(o.data);
     setStaff(s.data);
@@ -58,6 +62,8 @@ export function AgencyHome() {
     setBranches(b.data);
     setConsumables(c.data);
     setEpisodes(e.data);
+    setSos(alerts.data);
+    setIncidents(incidentsRes.data);
     if (s.data[0] && !staffId) setStaffId(String(s.data[0].id));
     if (e.data[0] && !elderId) setElderId(String(e.data[0].elderId));
   }
@@ -70,6 +76,26 @@ export function AgencyHome() {
       <PageHeader title="Agency" subtitle="Staff, occupancy, replacements, branches, and consumables." />
       <OrgKycBanner to="/agency/verify" />
       <Err error={error} />
+      <Card>
+        <p className="mb-2 text-sm font-medium text-slate-800">SOS alerts</p>
+        {sos.length === 0 ? <p className="text-sm text-slate-500">No SOS for elders on this agency.</p> : (
+          <ul className="space-y-1 text-sm">
+            {sos.map((row) => (
+              <li key={row.id}>{row.elderName} · {row.ok ? "I am ok" : "SOS"} · {formatWhen(row.at)} · location {row.location ?? "not shared"}</li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <Card>
+        <p className="mb-2 text-sm font-medium text-slate-800">Incidents</p>
+        {incidents.length === 0 ? <p className="text-sm text-slate-500">No incidents on this agency.</p> : (
+          <ul className="space-y-1 text-sm">
+            {incidents.map((row) => (
+              <li key={row.id}>{row.note} · {formatWhen(row.at)}</li>
+            ))}
+          </ul>
+        )}
+      </Card>
       {occ && (
         <Card>
           <p className="text-sm text-slate-600">
@@ -107,7 +133,16 @@ export function AgencyHome() {
                 <Badge tone={visitTone(s.visitStatus)}>{visitLabel(s)}</Badge>
                 <button
                   className={btnSecondary}
-                  onClick={() => api.post(`/shifts/${s.id}/replace`, { newCaregiverId: Number(staffId) }).then(load).catch((err) => setError(err.message))}
+                  onClick={async () => {
+                    try {
+                      const warn = await api.get<{ warning?: string | null }>("/org/hour-warning", { params: { caregiverId: Number(staffId), start: s.slotStart, end: s.slotEnd } });
+                      if (warn.data.warning && !window.confirm(warn.data.warning)) return;
+                      await api.post(`/shifts/${s.id}/replace`, { newCaregiverId: Number(staffId) });
+                      await load();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Failed");
+                    }
+                  }}
                 >
                   {t("replace")}
                 </button>

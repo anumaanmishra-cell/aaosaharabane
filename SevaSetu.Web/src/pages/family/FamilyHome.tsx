@@ -45,18 +45,21 @@ export function FamilyHome() {
   const [shareHospital, setShareHospital] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [notices, setNotices] = useState<{ id: number; message: string; at: string }[]>([]);
 
   async function load() {
-    const [e, ep, s, h] = await Promise.all([
+    const [e, ep, s, h, n] = await Promise.all([
       api.get<ElderDto[]>("/family/elders"),
       api.get<EpisodeDto[]>("/episodes"),
       api.get<SosEventDto[]>("/family/sos"),
-      api.get<{ id: number; name: string }[]>("/hospitals").catch(() => ({ data: [] as { id: number; name: string }[] }))
+      api.get<{ id: number; name: string }[]>("/hospitals").catch(() => ({ data: [] as { id: number; name: string }[] })),
+      api.get<{ id: number; message: string; at: string }[]>("/family/notices").catch(() => ({ data: [] as { id: number; message: string; at: string }[] }))
     ]);
     setHospitals(h.data);
     setElders(e.data);
     setEpisodes(ep.data);
     setSos(s.data);
+    setNotices(n.data);
   }
   useEffect(() => {
     load().catch((err) => setError(err.message));
@@ -148,9 +151,44 @@ export function FamilyHome() {
                 </p>
                 {el.conditions && <p className="mt-1 text-sm text-slate-600">{el.conditions}</p>}
                 {el.allergies && <p className="text-xs text-slate-500">Allergies: {el.allergies}</p>}
-                <button type="button" className={`${btnDanger} mt-3`} onClick={() => raiseSos(el)}>
-                  SOS
-                </button>
+                <p className="mt-2 text-xs text-slate-500">
+                  Health consent {el.consentHealth ? "on" : "withdrawn"} · photo consent {el.consentPhotos ? "on" : "withdrawn"}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className={btnDanger} onClick={() => raiseSos(el)}>
+                    SOS
+                  </button>
+                  <button
+                    type="button"
+                    className={btnSecondary}
+                    onClick={async () => {
+                      setError("");
+                      try {
+                        await api.put(`/family/elders/${el.id}/consent`, { consentHealth: !el.consentHealth, consentPhotos: el.consentPhotos });
+                        await load();
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Failed");
+                      }
+                    }}
+                  >
+                    {el.consentHealth ? "Withdraw health consent" : "Give health consent"}
+                  </button>
+                  <button
+                    type="button"
+                    className={btnSecondary}
+                    onClick={async () => {
+                      setError("");
+                      try {
+                        await api.put(`/family/elders/${el.id}/consent`, { consentHealth: el.consentHealth, consentPhotos: !el.consentPhotos });
+                        await load();
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Failed");
+                      }
+                    }}
+                  >
+                    {el.consentPhotos ? "Withdraw photo consent" : "Give photo consent"}
+                  </button>
+                </div>
               </Card>
             </li>
           ))}
@@ -189,6 +227,16 @@ export function FamilyHome() {
           </div>
         </form>
       </Card>
+      {notices.length > 0 && (
+        <Card>
+          <p className="mb-2 text-sm font-medium text-slate-800">Notices</p>
+          <ul className="space-y-1 text-sm text-slate-600">
+            {notices.map((row) => (
+              <li key={row.id}>{row.message}</li>
+            ))}
+          </ul>
+        </Card>
+      )}
       <div>
         <h3 className="mb-3 text-sm font-medium uppercase tracking-wide text-slate-500">SOS alerts</h3>
         {sos.length === 0 ? (
@@ -200,7 +248,7 @@ export function FamilyHome() {
                 <Card className="flex items-center justify-between py-3">
                   <div>
                     <p className="font-medium text-slate-900">{s.elderName}</p>
-                    <p className="text-xs text-slate-500">{formatWhen(s.at)}</p>
+                    <p className="text-xs text-slate-500">{formatWhen(s.at)} · location {s.location ?? "not shared"}</p>
                   </div>
                   <Badge tone={s.ok ? "emerald" : "red"}>{s.ok ? "I am ok" : "SOS"}</Badge>
                 </Card>

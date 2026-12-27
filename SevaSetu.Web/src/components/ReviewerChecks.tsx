@@ -54,6 +54,11 @@ export function caregiverCheckItems(pack: AdminKycPackDto): ReviewerCheckItem[] 
       detail: `${pack.councilName ?? "—"} · ${pack.councilNumber ?? "—"} · expiry ${pack.councilExpiry?.slice(0, 10) ?? "—"}`
     });
   }
+  items.push({
+    kind: "police",
+    title: "Police verification letter",
+    detail: pack.documents.some((d) => d.kind === "Police") ? "Police letter uploaded" : "Police letter not uploaded yet"
+  });
   return items;
 }
 

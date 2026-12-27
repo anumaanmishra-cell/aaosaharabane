@@ -8,7 +8,10 @@ const actions = [
   { code: "episode.open", label: "Episode opened" },
   { code: "incident", label: "Incident" },
   { code: "kyc.pass", label: "KYC passed" },
-  { code: "kyc.fail", label: "KYC failed" }
+  { code: "kyc.fail", label: "KYC failed" },
+  { code: "family.export", label: "Family export" },
+  { code: "packet.view", label: "Packet view" },
+  { code: "packet.download", label: "Packet download" }
 ];
 
 const labels: Record<string, string> = {
@@ -16,7 +19,10 @@ const labels: Record<string, string> = {
   "episode.open": "Care episode opened",
   incident: "Incident recorded",
   "kyc.pass": "KYC passed",
-  "kyc.fail": "KYC failed"
+  "kyc.fail": "KYC failed",
+  "family.export": "Family export",
+  "packet.view": "Hospital packet viewed",
+  "packet.download": "Hospital packet downloaded"
 };
 
 function actionLabel(code: string) {
@@ -132,6 +138,7 @@ export function AdminAudit() {
             <p className="mt-3 text-sm text-slate-800">
               <span className="font-medium">{r.userName}</span>
               {r.elderName ? <> · Elder {r.elderName}</> : null}
+              {r.ip ? <> · {r.ip}</> : null}
             </p>
           </li>
         ))}

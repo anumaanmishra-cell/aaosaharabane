@@ -108,6 +108,9 @@ public class Agency : IHasPostalAddress, IHasAadhaar
     public decimal HourlyRate { get; set; } = 250m;
     public decimal LiveInDayRate { get; set; } = 1800m;
     public decimal StaffCutPercent { get; set; } = 20m;
+    public string? ManpowerLicence { get; set; }
+    public string? SlaNote { get; set; }
+    public bool Suspended { get; set; }
     public string? UpiId { get; set; }
     public string? PayeeName { get; set; }
     public string? PaymentNote { get; set; }
@@ -274,6 +277,9 @@ public class HospitalOrg : IHasPostalAddress, IHasAadhaar
     public int? PlaceOfSupplyStateId { get; set; }
     public string InvoicePrefix { get; set; } = "SS";
     public decimal StaffCutPercent { get; set; } = 20m;
+    public string? ManpowerLicence { get; set; }
+    public string? SlaNote { get; set; }
+    public bool Suspended { get; set; }
     public string? UpiId { get; set; }
     public string? PayeeName { get; set; }
     public string? PaymentNote { get; set; }
@@ -390,6 +396,11 @@ public class HospitalPacket
     public string Diagnosis { get; set; } = string.Empty;
     public string Meds { get; set; } = string.Empty;
     public DateTime? FollowUpOn { get; set; }
+    public string? DoctorName { get; set; }
+    public string? DoctorRegNo { get; set; }
+    public string? RedFlagNotes { get; set; }
+    public string? DischargeFileKey { get; set; }
+    public string? DischargeContentType { get; set; }
     public CareEpisode Episode { get; set; } = null!;
 }
 
@@ -455,6 +466,7 @@ public class Visit
     public DateTime? CheckInAt { get; set; }
     public DateTime? CheckOutAt { get; set; }
     public string? Note { get; set; }
+    public string? HandoverNote { get; set; }
     public Shift Shift { get; set; } = null!;
 }
 
@@ -467,6 +479,8 @@ public class CareLog
     public string? Meals { get; set; }
     public string? Mobility { get; set; }
     public string? Note { get; set; }
+    public string? AuthorUserId { get; set; }
+    public DateTime RecordedAt { get; set; } = DateTime.UtcNow;
     public CareEpisode Episode { get; set; } = null!;
 }
 
@@ -489,6 +503,8 @@ public class VitalLog
     public decimal? Pulse { get; set; }
     public decimal? TempC { get; set; }
     public decimal? Sugar { get; set; }
+    public string? AuthorUserId { get; set; }
+    public DateTime RecordedAt { get; set; } = DateTime.UtcNow;
     public CareEpisode Episode { get; set; } = null!;
 }
 
@@ -501,6 +517,9 @@ public class MarLine
     public DateTime ScheduledAt { get; set; }
     public MarStatus Status { get; set; }
     public string? WitnessName { get; set; }
+    public string? AuthorUserId { get; set; }
+    public DateTime RecordedAt { get; set; } = DateTime.UtcNow;
+    public bool TakenByElder { get; set; }
     public CareEpisode Episode { get; set; } = null!;
 }
 
@@ -512,6 +531,7 @@ public class Incident
     public string Note { get; set; } = string.Empty;
     public DateTime At { get; set; } = DateTime.UtcNow;
     public bool FamilyNotified { get; set; }
+    public string? AuthorUserId { get; set; }
     public CareEpisode Episode { get; set; } = null!;
 }
 
@@ -590,7 +610,48 @@ public class AuditEvent
     public string UserId { get; set; } = string.Empty;
     public int? ElderId { get; set; }
     public string Action { get; set; } = string.Empty;
+    public string? Ip { get; set; }
     public DateTime At { get; set; } = DateTime.UtcNow;
+}
+
+public class WoundNote
+{
+    public int Id { get; set; }
+    public int EpisodeId { get; set; }
+    public string Note { get; set; } = string.Empty;
+    public string AuthorUserId { get; set; } = string.Empty;
+    public DateTime At { get; set; } = DateTime.UtcNow;
+    public CareEpisode Episode { get; set; } = null!;
+}
+
+public class FamilyNotice
+{
+    public int Id { get; set; }
+    public int FamilyId { get; set; }
+    public string Message { get; set; } = string.Empty;
+    public DateTime At { get; set; } = DateTime.UtcNow;
+    public FamilyProfile Family { get; set; } = null!;
+}
+
+public class DeskTicket
+{
+    public int Id { get; set; }
+    public string UserId { get; set; } = string.Empty;
+    public string Kind { get; set; } = "grievance";
+    public string Detail { get; set; } = string.Empty;
+    public string Status { get; set; } = "open";
+    public DateTime OpenedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? AcknowledgedAt { get; set; }
+    public DateTime? ClosedAt { get; set; }
+}
+
+public class AdminOtp
+{
+    public int Id { get; set; }
+    public string UserId { get; set; } = string.Empty;
+    public string CodeHash { get; set; } = string.Empty;
+    public DateTime ExpiresAt { get; set; }
+    public bool Used { get; set; }
 }
 
 public class PushSubscription

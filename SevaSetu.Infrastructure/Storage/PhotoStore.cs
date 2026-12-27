@@ -6,7 +6,7 @@ using SevaSetu.Application.Common;
 
 namespace SevaSetu.Infrastructure.Storage;
 
-public class PhotoStore(IConfiguration config, IWebHostEnvironment env) : IPhotoStore
+public class PhotoStore(IConfiguration config, IWebHostEnvironment env, IFileScanner scanner) : IPhotoStore
 {
     public async Task<(string Key, string ContentType)> SaveAsync(Stream content, CancellationToken ct, bool allowPdf = false)
     {
@@ -16,6 +16,7 @@ public class PhotoStore(IConfiguration config, IWebHostEnvironment env) : IPhoto
         var contentType = Detect(bytes, allowPdf) ?? throw new AppException(allowPdf
             ? "Upload a JPEG, PNG, WebP, or PDF file."
             : "Upload a JPEG, PNG, or WebP image.");
+        await scanner.ScanAsync(bytes, ct);
         var key = $"{Guid.NewGuid():N}{Extension(contentType)}";
         buffer.Position = 0;
         var conn = config["Blob:ConnectionString"];

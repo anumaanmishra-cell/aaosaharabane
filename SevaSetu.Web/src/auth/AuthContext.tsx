@@ -9,6 +9,7 @@ interface AuthState {
   fullName: string;
   email: string;
   login: (emailOrPhone: string, password: string) => Promise<AuthResponse>;
+  completeOtp: (challengeId: string, code: string) => Promise<AuthResponse>;
   register: (path: string, payload: Record<string, unknown>) => Promise<AuthResponse>;
   logout: () => Promise<void>;
 }
@@ -62,12 +63,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email,
       login: async (emailOrPhone, password) => {
         const { data } = await api.post<AuthResponse>("/auth/login", { email: emailOrPhone, password });
+        if (data.requiresOtp) return data;
         setRole(accept(data));
         setFullName(data.fullName);
         setEmail(data.email);
         if ("Notification" in window && navigator.serviceWorker) {
           navigator.serviceWorker.register("/sw.js").catch(() => undefined);
         }
+        return data;
+      },
+      completeOtp: async (challengeId, code) => {
+        const { data } = await api.post<AuthResponse>("/auth/admin-otp", { challengeId, code });
+        setRole(accept(data));
+        setFullName(data.fullName);
+        setEmail(data.email);
         return data;
       },
       register: async (path, payload) => {
@@ -106,7 +115,7 @@ export function homeFor(role: Role | string | null | undefined) {
   if (role === "Caregiver") return "/caregiver";
   if (role === "AgencyAdmin") return "/agency";
   if (role === "HospitalCoordinator") return "/hospital";
-  if (role === "PlatformAdmin") return "/admin";
+  if (role === "PlatformAdmin" || role === "PlatformVerifier" || role === "PlatformSupport") return "/admin";
   if (role === "Elder") return "/elder";
   return "/login";
 }

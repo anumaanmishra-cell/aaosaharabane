@@ -7,7 +7,12 @@ public static class AppRoles
     public const string AgencyAdmin = "AgencyAdmin";
     public const string HospitalCoordinator = "HospitalCoordinator";
     public const string PlatformAdmin = "PlatformAdmin";
+    public const string PlatformVerifier = "PlatformVerifier";
+    public const string PlatformSupport = "PlatformSupport";
     public const string Elder = "Elder";
+    public const string AdminDesk = PlatformAdmin + "," + PlatformVerifier + "," + PlatformSupport;
+    public const string KycDesk = PlatformAdmin + "," + PlatformVerifier;
+    public const string SupportDesk = PlatformAdmin + "," + PlatformSupport;
 }
 
 public enum KycStatus { Pending = 0, Passed = 1, Failed = 2 }
@@ -38,6 +43,7 @@ public static class ReviewerCheckKinds
     public const string Gstin = "gstin";
     public const string Cin = "cin";
     public const string ClinicalLicence = "clinicalLicence";
+    public const string Police = "police";
 }
 public enum CareMode { Hourly = 0, TwelveHour = 1, LiveIn = 2 }
 public enum RequestStatus { Open = 0, Accepted = 1, Declined = 2, Cancelled = 3, Booked = 4 }

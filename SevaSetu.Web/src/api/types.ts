@@ -1,6 +1,6 @@
-export type Role = "Family" | "Caregiver" | "AgencyAdmin" | "HospitalCoordinator" | "PlatformAdmin" | "Elder";
+export type Role = "Family" | "Caregiver" | "AgencyAdmin" | "HospitalCoordinator" | "PlatformAdmin" | "PlatformVerifier" | "PlatformSupport" | "Elder";
 
-export const ROLES: Role[] = ["Family", "Caregiver", "AgencyAdmin", "HospitalCoordinator", "PlatformAdmin", "Elder"];
+export const ROLES: Role[] = ["Family", "Caregiver", "AgencyAdmin", "HospitalCoordinator", "PlatformAdmin", "PlatformVerifier", "PlatformSupport", "Elder"];
 
 export interface AuthResponse {
   accessToken: string;
@@ -8,6 +8,9 @@ export interface AuthResponse {
   role: Role;
   fullName: string;
   email: string;
+  requiresOtp?: boolean;
+  challengeId?: string | null;
+  devOtp?: string | null;
 }
 
 export interface ElderDto {
@@ -33,6 +36,35 @@ export interface SosEventDto {
   elderName: string;
   ok: boolean;
   at: string;
+  location?: string;
+}
+
+export interface BookingQuoteDto {
+  providerName: string;
+  mode: number;
+  hoursOrDays: number;
+  rate: number;
+  subTotal: number;
+  gst: number;
+  gstEnabled: boolean;
+  platformFee: number;
+  orgCutPercent: number;
+  orgCutAmount: number;
+  total: number;
+  cancellation: string;
+}
+
+export interface CaregiverCardDto {
+  caregiverId: number;
+  fullName: string;
+  kind: number;
+  agencyName?: string | null;
+  councilName?: string | null;
+  councilNumber?: string | null;
+  trainingStatus?: string | null;
+  policeOnFile: boolean;
+  policeMatched: boolean;
+  photoDocumentId?: number | null;
 }
 
 export interface ElderMeDto {
@@ -104,6 +136,7 @@ export interface ShiftDto {
   visitStatus?: number | null;
   checkInAt?: string | null;
   checkOutAt?: string | null;
+  handoverNote?: string | null;
 }
 
 export interface CareLogDto {
@@ -113,6 +146,8 @@ export interface CareLogDto {
   meals?: string | null;
   mobility?: string | null;
   note?: string | null;
+  recordedAt?: string | null;
+  authorUserId?: string | null;
 }
 
 export interface VitalDto {
@@ -123,6 +158,8 @@ export interface VitalDto {
   pulse?: number | null;
   tempC?: number | null;
   sugar?: number | null;
+  recordedAt?: string | null;
+  authorUserId?: string | null;
 }
 
 export interface AdlDto {
@@ -138,6 +175,8 @@ export interface MarDto {
   scheduledAt: string;
   status: number;
   witnessName?: string | null;
+  recordedAt?: string | null;
+  takenByElder?: boolean;
 }
 
 export interface IncidentDto {
@@ -343,6 +382,7 @@ export interface AuditDto {
   elderName?: string | null;
   action: string;
   at: string;
+  ip?: string | null;
 }
 
 export interface StaffDto {

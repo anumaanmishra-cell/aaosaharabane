@@ -8,7 +8,7 @@ export const kycKinds = [
   { kind: "Selfie", label: "Face photo" },
   { kind: "Pan", label: "PAN photo (optional)" },
   { kind: "Certificate", label: "Council certificate (required for nurse/physio)" },
-  { kind: "Police", label: "Police verification letter (optional)" },
+  { kind: "Police", label: "Police verification letter (required before Pass)" },
   { kind: "Passport", label: "Passport (if used instead of Aadhaar)" }
 ];
 

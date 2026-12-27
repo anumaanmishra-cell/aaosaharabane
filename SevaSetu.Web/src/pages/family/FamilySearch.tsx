@@ -7,6 +7,7 @@ import { useT } from "../../i18n";
 import type {
   AdlDto,
   CareLogDto,
+  BookingQuoteDto,
   CareRequestDto,
   DirectoryAgencyDto,
   DirectoryCaregiverDto,
@@ -36,6 +37,10 @@ export function FamilySearch() {
   const [agencyId, setAgencyId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [hours, setHours] = useState("8");
+  const [quote, setQuote] = useState<BookingQuoteDto | null>(null);
+  const [accepted, setAccepted] = useState(false);
+  const [quoteFor, setQuoteFor] = useState("");
   useEffect(() => {
     Promise.all([
       api.get<ElderDto[]>("/family/elders"),
@@ -51,12 +56,34 @@ export function FamilySearch() {
       .catch((err) => setError(err.message));
   }, []);
 
+  async function showQuote(nextCaregiver: string, nextAgency: string) {
+    setError("");
+    setAccepted(false);
+    setQuote(null);
+    setQuoteFor("");
+    if (!nextCaregiver && !nextAgency) return;
+    try {
+      const r = await api.get<BookingQuoteDto>("/family/quote", {
+        params: {
+          caregiverId: nextCaregiver || undefined,
+          agencyId: nextAgency || undefined,
+          mode: 0,
+          hoursOrDays: Number(hours) || 8
+        }
+      });
+      setQuote(r.data);
+      setQuoteFor(nextCaregiver ? `c${nextCaregiver}` : `a${nextAgency}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed");
+    }
+  }
+
   async function book(caregiverId: number | null, agencyId: number | null, instant: boolean) {
     setError("");
     setNotice("");
     const start = new Date();
     start.setHours(start.getHours() + 3);
-    const end = new Date(start.getTime() + 8 * 3600000);
+    const end = new Date(start.getTime() + (Number(hours) || 8) * 3600000);
     try {
       await api.post("/family/requests", {
         elderId: Number(elderId),
@@ -78,6 +105,7 @@ export function FamilySearch() {
       <PageHeader title="Find care" subtitle="Request or instantly book a KYC-passed caregiver or agency." />
       <Err error={error} />
       {notice && <p className="text-sm text-emerald-700">{notice}</p>}
+      <input className={fieldClass} value={hours} onChange={(e) => { setHours(e.target.value); setQuote(null); setAccepted(false); }} placeholder="Hours" inputMode="numeric" />
       <select className={fieldClass} value={elderId} onChange={(e) => setElderId(e.target.value)}>
         {elders.map((e) => (
           <option key={e.id} value={e.id}>
@@ -90,7 +118,7 @@ export function FamilySearch() {
         <SearchableSelect
           placeholder="Type to find a caregiver"
           value={caregiverId}
-          onChange={setCaregiverId}
+          onChange={(id) => { setCaregiverId(id); setAgencyId(""); showQuote(id, ""); }}
           options={caregivers.map((c) => ({
             id: String(c.id),
             label: c.fullName,
@@ -98,10 +126,10 @@ export function FamilySearch() {
           }))}
         />
         <div className="flex flex-wrap gap-2">
-          <button className={btnSecondary} disabled={!caregiverId} onClick={() => book(Number(caregiverId), null, false)}>
+          <button className={btnSecondary} disabled={!caregiverId || !quote || quoteFor !== `c${caregiverId}` || !accepted} onClick={() => book(Number(caregiverId), null, false)}>
             Request
           </button>
-          <button className={btnPrimary} disabled={!caregiverId} onClick={() => book(Number(caregiverId), null, true)}>
+          <button className={btnPrimary} disabled={!caregiverId || !quote || quoteFor !== `c${caregiverId}` || !accepted} onClick={() => book(Number(caregiverId), null, true)}>
             Instant book
           </button>
         </div>
@@ -111,17 +139,33 @@ export function FamilySearch() {
         <SearchableSelect
           placeholder="Type to find an agency"
           value={agencyId}
-          onChange={setAgencyId}
+          onChange={(id) => { setAgencyId(id); setCaregiverId(""); showQuote("", id); }}
           options={agencies.map((a) => ({
             id: String(a.id),
             label: a.name,
             hint: `₹${a.hourlyRate}/hr · ${a.city}${a.gstOnFile ? " · GST on file" : ""} · not government verified`
           }))}
         />
-        <button className={btnPrimary} disabled={!agencyId} onClick={() => book(null, Number(agencyId), false)}>
+        <button className={btnPrimary} disabled={!agencyId || !quote || quoteFor !== `a${agencyId}` || !accepted} onClick={() => book(null, Number(agencyId), false)}>
           Request agency
         </button>
       </Card>
+      {quote && (
+        <Card className="space-y-2">
+          <p className="font-medium text-slate-800">Booking quote · {quote.providerName}</p>
+          <p className="text-sm text-slate-600">{quote.hoursOrDays} × ₹{quote.rate} = ₹{quote.subTotal}</p>
+          <p className="text-sm text-slate-600">GST {quote.gstEnabled ? `₹${quote.gst}` : "not charged on this provider"}</p>
+          <p className="text-sm text-slate-600">Platform fee ₹{quote.platformFee}</p>
+          {quote.orgCutAmount > 0 && <p className="text-sm text-slate-600">Agency cut ₹{quote.orgCutAmount} ({quote.orgCutPercent}%)</p>}
+          <p className="text-sm font-medium text-slate-900">Total ₹{quote.total}</p>
+          <p className="text-sm text-slate-600">{quote.cancellation}</p>
+          <Link className="text-sm text-brand-700" to="/refund">Refund and cancellation</Link>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+            I have read this quote and the cancellation rule
+          </label>
+        </Card>
+      )}
     </div>
   );
 }

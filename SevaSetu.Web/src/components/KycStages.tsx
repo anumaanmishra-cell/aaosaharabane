@@ -67,6 +67,8 @@ export function caregiverPassBlockers(pack: KycStagePack) {
   if (pack.isFresher == null) blocks.push("Whether the caregiver is a fresher");
   if (pack.isFresher === false && !(pack.experience ?? []).some((e) => e.detailsMatch && e.documentId))
     blocks.push("A work record");
+  if (!pack.documents.some((d) => d.kind === "Police"))
+    blocks.push("A police verification letter");
   return blocks;
 }
 
@@ -124,6 +126,19 @@ export function KycStages({ pack, paths, onDone }: { pack: KycStagePack; paths: 
       )}
       {(state.active === "experience" || state.active === "done") && (
         <ExperienceStage pack={pack} paths={paths} onSaved={saved} />
+      )}
+      {(state.active === "done" || pack.documents.some((d) => d.kind === "Police")) && (
+        <FileForm
+          label="Police verification letter"
+          existing={pack.documents.find((d) => d.kind === "Police")}
+          onUpload={async (file) => {
+            const body = new FormData();
+            body.append("file", file);
+            body.append("kind", "Police");
+            await api.post(paths.document, body);
+            saved("Police letter uploaded.");
+          }}
+        />
       )}
       {state.active === "done" && <p className="text-sm text-slate-600">All stages are done. An admin still reviews the profile before Pass.</p>}
     </div>

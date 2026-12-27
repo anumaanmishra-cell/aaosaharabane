@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using SevaSetu.Application.Common;
 using SevaSetu.Application.Dtos;
@@ -18,13 +19,17 @@ public class AuthService
     private readonly IAppDbContext _db;
     private readonly IConfiguration _config;
     private readonly LookupService _lookup;
+    private readonly IHostEnvironment _env;
+    private readonly IOtpNotifier _otp;
 
-    public AuthService(UserManager<ApplicationUser> users, IAppDbContext db, IConfiguration config, LookupService lookup)
+    public AuthService(UserManager<ApplicationUser> users, IAppDbContext db, IConfiguration config, LookupService lookup, IHostEnvironment env, IOtpNotifier otp)
     {
         _users = users;
         _db = db;
         _config = config;
         _lookup = lookup;
+        _env = env;
+        _otp = otp;
     }
 
     public async Task<AuthResponse> RegisterFamilyAsync(RegisterFamilyRequest req, CancellationToken ct)
@@ -212,11 +217,112 @@ public class AuthService
             user = await _users.FindByNameAsync(phone)
                 ?? await _users.Users.FirstOrDefaultAsync(u => u.PhoneNumber == phone);
         }
-        if (user is null || !await _users.CheckPasswordAsync(user, req.Password))
+        if (user is null)
             throw new AppException("Invalid credentials.", 401);
+        if (!user.LockoutEnabled)
+            await _users.SetLockoutEnabledAsync(user, true);
+        if (await _users.IsLockedOutAsync(user))
+            throw new AppException("Account is locked. Try again later.", 423);
+        if (!await _users.CheckPasswordAsync(user, req.Password))
+        {
+            await _users.AccessFailedAsync(user);
+            if (await _users.IsLockedOutAsync(user))
+                throw new AppException("Account is locked. Try again later.", 423);
+            throw new AppException("Invalid credentials.", 401);
+        }
+        await _users.ResetAccessFailedCountAsync(user);
         if (!user.IsActive)
             throw new AppException("Account is disabled.", 403);
+        await EnsureOrgOpenAsync(user);
+        var roles = await _users.GetRolesAsync(user);
+        if (NeedsOtp(roles) && (_env.IsDevelopment() || _otp.IsConfigured))
+            return await StartLoginOtpAsync(user);
         return await IssueAsync(user);
+    }
+
+    public async Task<ForgotPasswordResponse> ForgotPasswordAsync(ForgotPasswordRequest req, CancellationToken ct)
+    {
+        const string message = "If that account exists, a reset link was sent.";
+        var user = await FindUserAsync(req.Identifier);
+        if (user is null || !user.IsActive)
+            return new ForgotPasswordResponse(message);
+        var token = await _users.GeneratePasswordResetTokenAsync(user);
+        await _otp.SendPasswordResetAsync(user, token, ct);
+        return new ForgotPasswordResponse(message, _env.IsDevelopment() ? token : null);
+    }
+
+    public async Task ResetPasswordAsync(ResetPasswordRequest req, CancellationToken ct)
+    {
+        if (!PasswordRule.IsStrong(req.NewPassword))
+            throw new AppException(PasswordRule.Message);
+        var user = await FindUserAsync(req.Identifier) ?? throw new AppException("Reset link is invalid or expired.", 400);
+        var result = await _users.ResetPasswordAsync(user, req.Token, req.NewPassword);
+        if (!result.Succeeded)
+            throw new AppException("Reset link is invalid or expired.", 400);
+        await _users.ResetAccessFailedCountAsync(user);
+        await _users.SetLockoutEndDateAsync(user, null);
+        var tokens = await _db.RefreshTokens.Where(r => r.UserId == user.Id && !r.Revoked).ToListAsync(ct);
+        foreach (var token in tokens) token.Revoked = true;
+        await _db.SaveChangesAsync(ct);
+    }
+
+    async Task<ApplicationUser?> FindUserAsync(string identifier)
+    {
+        var value = identifier?.Trim() ?? "";
+        if (value.Contains('@'))
+            return await _users.FindByEmailAsync(value);
+        var phone = NormalizePhone(value);
+        return await _users.FindByNameAsync(phone)
+            ?? await _users.Users.FirstOrDefaultAsync(u => u.PhoneNumber == phone);
+    }
+
+    static bool NeedsOtp(IList<string> roles) =>
+        roles.Any(r => r is AppRoles.PlatformAdmin or AppRoles.PlatformVerifier or AppRoles.PlatformSupport
+            or AppRoles.HospitalCoordinator or AppRoles.Caregiver);
+
+    public async Task<AuthResponse> CompleteAdminOtpAsync(AdminOtpRequest req, CancellationToken ct)
+    {
+        if (!int.TryParse(req.ChallengeId, out var id)) throw new AppException("Enter the one-time code.", 401);
+        var row = await _db.AdminOtps.FirstOrDefaultAsync(o => o.Id == id && !o.Used, ct)
+            ?? throw new AppException("One-time code expired.", 401);
+        if (row.ExpiresAt < DateTime.UtcNow) throw new AppException("One-time code expired.", 401);
+        var hash = TokenHash.Sha256(req.Code.Trim());
+        if (!string.Equals(hash, row.CodeHash, StringComparison.OrdinalIgnoreCase))
+            throw new AppException("One-time code did not match.", 401);
+        row.Used = true;
+        await _db.SaveChangesAsync(ct);
+        var user = await _users.FindByIdAsync(row.UserId) ?? throw new AppException("User not found.", 404);
+        if (!user.IsActive) throw new AppException("Account is disabled.", 403);
+        if (await _users.IsLockedOutAsync(user)) throw new AppException("Account is locked. Try again later.", 423);
+        return await IssueAsync(user);
+    }
+
+    async Task EnsureOrgOpenAsync(ApplicationUser user)
+    {
+        var cg = await _db.Caregivers.FirstOrDefaultAsync(c => c.UserId == user.Id);
+        if (cg?.AgencyId is int aid && await _db.Agencies.AnyAsync(a => a.Id == aid && a.Suspended))
+            throw new AppException("This organisation is suspended.", 403);
+        if (cg?.HospitalOrgId is int hid && await _db.Hospitals.AnyAsync(h => h.Id == hid && h.Suspended))
+            throw new AppException("This organisation is suspended.", 403);
+        var hospital = await _db.HospitalCoordinators.FirstOrDefaultAsync(h => h.UserId == user.Id);
+        if (hospital is not null && await _db.Hospitals.AnyAsync(h => h.Id == hospital.HospitalOrgId && h.Suspended))
+            throw new AppException("This organisation is suspended.", 403);
+    }
+
+    async Task<AuthResponse> StartLoginOtpAsync(ApplicationUser user)
+    {
+        var code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+        var row = new AdminOtp
+        {
+            UserId = user.Id,
+            CodeHash = TokenHash.Sha256(code),
+            ExpiresAt = DateTime.UtcNow.AddMinutes(10)
+        };
+        _db.AdminOtps.Add(row);
+        await _db.SaveChangesAsync();
+        await _otp.SendLoginCodeAsync(user, code, CancellationToken.None);
+        var roles = await _users.GetRolesAsync(user);
+        return new AuthResponse("", "", roles.FirstOrDefault() ?? AppRoles.PlatformAdmin, user.FullName, user.Email ?? "", true, row.Id.ToString(), _env.IsDevelopment() ? code : null);
     }
 
     public Task<AuthResponse> LoginByPhoneAsync(LoginByPhoneRequest req)
@@ -224,13 +330,19 @@ public class AuthService
 
     public async Task<AuthResponse> RefreshAsync(string refreshToken, CancellationToken ct)
     {
+        var hash = TokenHash.Sha256(refreshToken);
         var stored = await _db.RefreshTokens.Include(r => r.User)
-            .FirstOrDefaultAsync(r => r.Token == refreshToken && !r.Revoked, ct)
+            .FirstOrDefaultAsync(r => r.Token == hash && !r.Revoked, ct)
             ?? throw new AppException("Invalid refresh token.", 401);
         if (stored.ExpiresAt < DateTime.UtcNow)
             throw new AppException("Refresh token expired.", 401);
         stored.Revoked = true;
         await _db.SaveChangesAsync(ct);
+        if (!stored.User.IsActive)
+            throw new AppException("Account is disabled.", 403);
+        if (await _users.IsLockedOutAsync(stored.User))
+            throw new AppException("Account is locked. Try again later.", 423);
+        await EnsureOrgOpenAsync(stored.User);
         return await IssueAsync(stored.User);
     }
 
@@ -244,7 +356,8 @@ public class AuthService
             return;
         }
         if (string.IsNullOrWhiteSpace(refreshToken)) return;
-        var stored = await _db.RefreshTokens.FirstOrDefaultAsync(r => r.Token == refreshToken && !r.Revoked, ct);
+        var hash = TokenHash.Sha256(refreshToken);
+        var stored = await _db.RefreshTokens.FirstOrDefaultAsync(r => r.Token == hash && !r.Revoked, ct);
         if (stored is null) return;
         stored.Revoked = true;
         await _db.SaveChangesAsync(ct);
@@ -267,6 +380,7 @@ public class AuthService
             FullName = fullName.Trim(),
             PhoneNumber = phone,
             EmailConfirmed = true,
+            LockoutEnabled = true,
             AcceptedTermsAt = acceptedTerms ? DateTime.UtcNow : null,
             WhatsAppOptOut = !consentWhatsApp,
             ConsentHealthRecords = consentHealth
@@ -293,7 +407,8 @@ public class AuthService
             new Claim(ClaimTypes.Role, role),
             new Claim("role", role)
         };
-        var minutes = int.Parse(_config["Jwt:AccessMinutes"] ?? "60");
+        var admin = role is AppRoles.PlatformAdmin or AppRoles.PlatformVerifier or AppRoles.PlatformSupport;
+        var minutes = admin ? 15 : int.Parse(_config["Jwt:AccessMinutes"] ?? "60");
         var token = new JwtSecurityToken(
             issuer: _config["Jwt:Issuer"],
             audience: _config["Jwt:Audience"],
@@ -305,8 +420,8 @@ public class AuthService
         _db.RefreshTokens.Add(new RefreshToken
         {
             UserId = user.Id,
-            Token = refresh,
-            ExpiresAt = DateTime.UtcNow.AddDays(14)
+            Token = TokenHash.Sha256(refresh),
+            ExpiresAt = DateTime.UtcNow.AddDays(admin ? 1 : 14)
         });
         await _db.SaveChangesAsync();
         return new AuthResponse(access, refresh, role, user.FullName, user.Email ?? user.PhoneNumber ?? "");

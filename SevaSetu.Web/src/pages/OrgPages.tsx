@@ -162,7 +162,7 @@ export function OrgStaffPage() {
         <form className="space-y-3" onSubmit={add}>
           <input className={fieldClass} placeholder="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
           <input className={fieldClass} placeholder="Mobile" value={phone} onChange={(e) => setPhone(e.target.value)} required />
-          <input className={fieldClass} type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
+          <input className={fieldClass} type="password" placeholder="Password: 8+ chars, upper, lower, digit" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
           <select className={fieldClass} value={kind} onChange={(e) => setKind(e.target.value)}>
             <option value="0">Nurse</option>
             <option value="1">Attendant</option>

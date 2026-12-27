@@ -47,6 +47,9 @@ public class KycPassTests
         Assert.Contains("work record", work.Message, StringComparison.OrdinalIgnoreCase);
 
         cg.IsFresher = true;
+        var police = Assert.Throws<AppException>(() => KycService.AssertPassCaregiver(cg));
+        Assert.Contains("police", police.Message, StringComparison.OrdinalIgnoreCase);
+        cg.Documents.Add(new KycDocument { Kind = "Police" });
         var uncheckedPass = Assert.Throws<AppException>(() => KycService.AssertPassCaregiver(cg, []));
         Assert.Contains("identity", uncheckedPass.Message, StringComparison.OrdinalIgnoreCase);
         var nursing = Assert.Throws<AppException>(() => KycService.AssertPassCaregiver(cg, [new ReviewerCheck { CheckKind = ReviewerCheckKinds.Identity, Matched = true }]));
@@ -114,6 +117,7 @@ public class KycPassTests
 
         cg.Education.Add(new CaregiverEducation { Qualification = "Home care training", Institute = "Local centre", YearCompleted = 2020, DocumentId = 4, DetailsMatch = true });
         cg.IsFresher = true;
+        cg.Documents.Add(new KycDocument { Kind = "Police" });
         KycService.AssertPassCaregiver(cg, MatchedCaregiverChecks(cg));
     }
 
@@ -125,6 +129,7 @@ public class KycPassTests
         cg.AltIdNumber = "Z1234567";
         cg.Education.Add(new CaregiverEducation { Qualification = "Home care training", Institute = "Local centre", YearCompleted = 2020, DocumentId = 3, DetailsMatch = true });
         cg.IsFresher = true;
+        cg.Documents.Add(new KycDocument { Kind = "Police" });
 
         KycService.AssertPassCaregiver(cg, MatchedCaregiverChecks(cg));
     }
@@ -141,6 +146,7 @@ public class KycPassTests
         cg.Documents.Add(new KycDocument { Kind = "Certificate" });
         cg.Education.Add(new CaregiverEducation { Qualification = "BPT", Institute = "Delhi", YearCompleted = 2018, DocumentId = 1, DetailsMatch = true });
         cg.IsFresher = true;
+        cg.Documents.Add(new KycDocument { Kind = "Police" });
 
         var blocked = Assert.Throws<AppException>(() => KycService.AssertPassCaregiver(cg, [new ReviewerCheck { CheckKind = ReviewerCheckKinds.Identity, Matched = true }]));
         Assert.Contains("physiotherapy", blocked.Message, StringComparison.OrdinalIgnoreCase);
@@ -254,6 +260,7 @@ public class KycPassTests
             rows.Add(new ReviewerCheck { CheckKind = ReviewerCheckKinds.Nursing, Matched = true });
         if (cg.Kind == CaregiverKind.Physio)
             rows.Add(new ReviewerCheck { CheckKind = ReviewerCheckKinds.PhysioCouncil, Matched = true });
+        rows.Add(new ReviewerCheck { CheckKind = ReviewerCheckKinds.Police, Matched = true });
         return rows;
     }
 

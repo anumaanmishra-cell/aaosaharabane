@@ -36,11 +36,22 @@ export function ElderHome() {
   const [comment, setComment] = useState("");
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
+  const [large, setLarge] = useState(false);
+  const [coming, setComing] = useState<{ caregiverId: number; fullName: string; agencyName?: string | null; councilNumber?: string | null }[]>([]);
+  const [meds, setMeds] = useState<{ id: number; drug: string; dose: string; takenByElder?: boolean }[]>([]);
   async function load() {
     const r = await api.get<ElderMeDto>("/me/elder");
     setElder(r.data.elder);
     setSos(r.data.sos);
     setEpisodeId(r.data.episodeId ?? null);
+    if (r.data.episodeId) {
+      const [cards, mar] = await Promise.all([
+        api.get<{ caregiverId: number; fullName: string; agencyName?: string | null; councilNumber?: string | null }[]>(`/episodes/${r.data.episodeId}/caregivers`),
+        api.get<{ id: number; drug: string; dose: string; takenByElder?: boolean }[]>(`/episodes/${r.data.episodeId}/mar`)
+      ]);
+      setComing(cards.data);
+      setMeds(mar.data);
+    }
   }
   useEffect(() => {
     load().catch((err) => setError(err.message));
@@ -53,7 +64,8 @@ export function ElderHome() {
     await load();
   }
   return (
-    <div className="mx-auto max-w-sm space-y-4 pt-4">
+    <div className={`mx-auto max-w-sm space-y-4 pt-4 ${large ? "text-lg" : ""}`}>
+      <button className="text-sm text-brand-700" onClick={() => setLarge((v) => !v)}>{large ? "Normal type" : "Large type"}</button>
       <PageHeader title={elder?.fullName ?? t("elderHome")} subtitle={elder ? `${elder.gender ?? "—"} · ${elder.age} yrs` : undefined} />
       <Err error={error} />
       {msg && <p className="text-center text-sm text-emerald-700">{msg}</p>}
@@ -64,6 +76,25 @@ export function ElderHome() {
       <button className="w-full rounded-2xl bg-brand-600 py-6 text-xl font-semibold text-white" onClick={() => ping(true).catch((e) => setError(e.message))}>
         {t("iamOk")}
       </button>
+      {elder?.emergencyContact && (
+        <a className="block w-full rounded-2xl bg-slate-800 py-4 text-center text-lg font-semibold text-white" href={`tel:${elder.emergencyContact}`}>
+          Call family
+        </a>
+      )}
+      {coming.map((c) => (
+        <Card key={c.caregiverId}>
+          <p className="font-medium">Who is coming</p>
+          <p>{c.fullName}{c.agencyName ? ` · ${c.agencyName}` : ""}{c.councilNumber ? ` · ${c.councilNumber}` : ""}</p>
+        </Card>
+      ))}
+      {meds.map((m) => (
+        <Card key={m.id} className="flex items-center justify-between">
+          <span>{m.drug} {m.dose}</span>
+          <button className={btnPrimary} disabled={m.takenByElder} onClick={() => api.post(`/mar/${m.id}/taken`).then(load).catch((e) => setError(e.message))}>
+            {m.takenByElder ? "Taken" : "Mark taken"}
+          </button>
+        </Card>
+      ))}
       {episodeId && (
         <Card>
           <p className="mb-2 text-sm font-medium">{t("rateCare")}</p>

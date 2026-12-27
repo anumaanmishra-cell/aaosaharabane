@@ -2,8 +2,10 @@ using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
+using SevaSetu.Domain;
 using SevaSetu.Api.Middleware;
 using SevaSetu.Application.Common;
 using SevaSetu.Application.Validation;
@@ -13,6 +15,7 @@ using SevaSetu.Infrastructure.Persistence;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers(o => o.Filters.Add<RequestValidationFilter>());
+builder.Services.AddOpenApi();
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -53,6 +56,24 @@ builder.Services.AddAuthentication(o =>
         RoleClaimType = System.Security.Claims.ClaimTypes.Role,
         NameClaimType = System.Security.Claims.ClaimTypes.Name
     };
+    o.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async ctx =>
+        {
+            var id = ctx.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(id))
+            {
+                ctx.Fail("Unauthorized.");
+                return;
+            }
+            var users = ctx.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await users.FindByIdAsync(id);
+            if (user is null || !user.IsActive)
+                ctx.Fail("Account is disabled.");
+            else if (await users.IsLockedOutAsync(user))
+                ctx.Fail("Account is locked.");
+        }
+    };
 });
 builder.Services.AddAuthorization();
 
@@ -62,10 +83,15 @@ app.Use(async (ctx, next) =>
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
     ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
     ctx.Response.Headers["X-Frame-Options"] = "DENY";
+    ctx.Response.Headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
+    ctx.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
     await next();
 });
 if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
     app.UseHttpsRedirection();
+}
 app.UseMiddleware<ExceptionMiddleware>();
 app.UseRouting();
 app.UseCors("spa");
@@ -73,6 +99,8 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+if (app.Environment.IsDevelopment() || app.Environment.IsStaging())
+    app.MapOpenApi();
 for (var attempt = 1; ; attempt++)
 {
     try

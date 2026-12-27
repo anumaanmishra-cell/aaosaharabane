@@ -22,7 +22,7 @@ public class CareAccess
 
     public async Task AuditAsync(string action, int? elderId, CancellationToken ct)
     {
-        _db.AuditEvents.Add(new AuditEvent { UserId = _current.UserId ?? "", ElderId = elderId, Action = action });
+        _db.AuditEvents.Add(new AuditEvent { UserId = _current.UserId ?? "", ElderId = elderId, Action = action, Ip = _current.Ip });
         await _db.SaveChangesAsync(ct);
     }
 
@@ -63,6 +63,18 @@ public class CareAccess
         if (_current.Role != AppRoles.PlatformAdmin) throw new AppException("Admin only.", 403);
     }
 
+    public void RequireKycDesk()
+    {
+        if (_current.Role is not (AppRoles.PlatformAdmin or AppRoles.PlatformVerifier))
+            throw new AppException("Verifier only.", 403);
+    }
+
+    public void RequireSupportDesk()
+    {
+        if (_current.Role is not (AppRoles.PlatformAdmin or AppRoles.PlatformSupport))
+            throw new AppException("Support only.", 403);
+    }
+
     public async Task<ElderDto> MyElderAsync(CancellationToken ct)
     {
         var id = RequireUser();
@@ -85,8 +97,22 @@ public class CareAccess
         return e;
     }
 
+    public async Task<string?> HourCapWarningAsync(int caregiverId, DateTime start, DateTime end, CancellationToken ct)
+    {
+        var dayStart = start.Date;
+        var dayEnd = dayStart.AddDays(1);
+        var slots = await _db.Shifts.Where(s => s.CaregiverId == caregiverId && s.Status == ShiftStatus.Planned && s.SlotStart < dayEnd && dayStart < s.SlotEnd)
+            .Select(s => new { s.SlotStart, s.SlotEnd }).ToListAsync(ct);
+        var hours = slots.Sum(s => (decimal)(s.SlotEnd - s.SlotStart).TotalHours);
+        var next = hours + (decimal)(end - start).TotalHours;
+        return next > 12 ? $"This shift would put the caregiver over 12 hours on {dayStart:yyyy-MM-dd} ({next:0.#} hours)." : null;
+    }
+
     public async Task AssignAndShiftAsync(int episodeId, int caregiverId, DateTime start, DateTime end, CancellationToken ct)
     {
+        var warning = await HourCapWarningAsync(caregiverId, start, end, ct);
+        if (warning is not null)
+            await AuditAsync("shift.hourcap", null, ct);
         _db.Assignments.Add(new Assignment { EpisodeId = episodeId, CaregiverId = caregiverId });
         var shift = new Shift { EpisodeId = episodeId, CaregiverId = caregiverId, SlotStart = start, SlotEnd = end };
         _db.Shifts.Add(shift);
@@ -114,9 +140,8 @@ public class CareAccess
         else if (_current.Role == AppRoles.Caregiver)
         {
             var cg = await RequireCaregiverAsync(ct);
-            var ok = await _db.Assignments.AnyAsync(a => a.EpisodeId == e.Id && a.CaregiverId == cg.Id, ct)
-                || (cg.AgencyId is int aid && e.AgencyId == aid);
-            if (!ok && _current.Role != AppRoles.AgencyAdmin) throw new AppException("Episode not found.", 404);
+            var ok = await _db.Assignments.AnyAsync(a => a.EpisodeId == e.Id && a.CaregiverId == cg.Id && a.Active, ct);
+            if (!ok) throw new AppException("Episode not found.", 404);
         }
         else if (_current.Role == AppRoles.HospitalCoordinator)
         {

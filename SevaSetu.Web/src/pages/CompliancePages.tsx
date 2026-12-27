@@ -17,15 +17,24 @@ function tone(status: number): "amber" | "emerald" | "red" {
 }
 
 export function AdminUsersPage() {
+  const { role } = useAuth();
   const [rows, setRows] = useState<{ id: string; fullName: string; email: string; phone: string; isActive: boolean; role: string }[]>([]);
+  const [orgs, setOrgs] = useState<OrgKycQueueDto[]>([]);
+  const [launch, setLaunch] = useState<{ demoLoginCount: number; demoLogins: string[]; seedDemoUsers: boolean; jwtKeyIsDevelopmentDefault: boolean; environment: string } | null>(null);
   const [error, setError] = useState("");
   async function load() {
     const r = await api.get<typeof rows>("/admin/users");
     setRows(r.data);
+    const orgRows = await api.get<OrgKycQueueDto[]>("/admin/orgs").catch(() => ({ data: [] as OrgKycQueueDto[] }));
+    setOrgs(orgRows.data);
+    if (role === "PlatformAdmin") {
+      const check = await api.get<typeof launch>("/admin/launch-check").catch(() => ({ data: null }));
+      setLaunch(check.data);
+    }
   }
   useEffect(() => {
     load().catch((e) => setError(e instanceof Error ? e.message : "Failed"));
-  }, []);
+  }, [role]);
   async function toggle(id: string, isActive: boolean) {
     setError("");
     try {
@@ -39,6 +48,31 @@ export function AdminUsersPage() {
     <div className="space-y-4">
       <PageHeader title="Users" subtitle="Disable a login that should not stay on the service." />
       <Err error={error} />
+      {launch && (
+        <Card className="space-y-1 text-sm text-slate-700">
+          <p className="font-medium text-slate-800">Launch check</p>
+          <p>Demo logins found: {launch.demoLoginCount}{launch.demoLogins.length ? ` (${launch.demoLogins.join(", ")})` : ""}</p>
+          <p>Seed demo users: {launch.seedDemoUsers ? "on" : "off"}</p>
+          <p>Development JWT key: {launch.jwtKeyIsDevelopmentDefault ? "still in use" : "overridden"}</p>
+          <p>Environment: {launch.environment}</p>
+        </Card>
+      )}
+      <Card className="space-y-2">
+        <p className="text-sm font-medium text-slate-800">Suspend an organisation</p>
+        {orgs.length === 0 ? <p className="text-sm text-slate-500">No organisations to suspend.</p> : (
+          <ul className="space-y-2">
+            {orgs.map((org) => (
+              <li key={`${org.kind}-${org.id}`} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span>{org.name} · {org.kind}</span>
+                <span className="flex gap-2">
+                  <button className={btnDanger} onClick={() => api.post("/admin/orgs/suspend", { kind: org.kind, id: org.id, suspended: true }).then(() => setError("")).catch((e) => setError(e.message))}>Suspend</button>
+                  <button className={btnPrimary} onClick={() => api.post("/admin/orgs/suspend", { kind: org.kind, id: org.id, suspended: false }).catch((e) => setError(e.message))}>Unsuspend</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
       <ul className="space-y-2">
         {rows.map((u) => (
           <li key={u.id}>
@@ -193,7 +227,31 @@ export function OrgVerifyPage() {
       {pack && <Badge tone={tone(pack.status)}>{kycStatus[pack.status] ?? pack.status}</Badge>}
       {pack?.reason && <p className="text-sm text-red-700">{pack.reason}</p>}
       {pack && <OrgKycStages pack={pack} onDone={() => load(true).catch((e) => setError(e instanceof Error ? e.message : "Failed"))} />}
+      <OrgOpsForm />
     </div>
+  );
+}
+
+function OrgOpsForm() {
+  const [licence, setLicence] = useState("");
+  const [sla, setSla] = useState("");
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
+  useEffect(() => {
+    api.get<{ manpowerLicence?: string | null; slaNote?: string | null }>("/org/ops").then((r) => {
+      setLicence(r.data.manpowerLicence ?? "");
+      setSla(r.data.slaNote ?? "");
+    }).catch(() => undefined);
+  }, []);
+  return (
+    <Card className="space-y-2">
+      <p className="font-medium text-slate-800">Manpower licence and SLA</p>
+      <Err error={error} />
+      {saved && <p className="text-sm text-emerald-700">{saved}</p>}
+      <input className={fieldClass} placeholder="Manpower agency licence" value={licence} onChange={(e) => setLicence(e.target.value)} />
+      <textarea className={fieldClass} placeholder="SLA note" value={sla} onChange={(e) => setSla(e.target.value)} />
+      <button className={btnPrimary} onClick={() => api.put("/org/ops", { manpowerLicence: licence, slaNote: sla }).then(() => setSaved("Saved.")).catch((e) => setError(e.message))}>Save</button>
+    </Card>
   );
 }
 

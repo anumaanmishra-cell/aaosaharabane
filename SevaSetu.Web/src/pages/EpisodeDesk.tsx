@@ -6,6 +6,7 @@ import { Badge, Card, EmptyState, Err, PageHeader, SearchableSelect, btnDanger, 
 import { useT } from "../i18n";
 import type {
   AdlDto,
+  CaregiverCardDto,
   CareLogDto,
   CareRequestDto,
   DirectoryAgencyDto,
@@ -52,7 +53,21 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
   const [billQty, setBillQty] = useState("8");
   const [photos, setPhotos] = useState<{ id: number; kind: string; url: string }[]>([]);
   const [ratings, setRatings] = useState<{ stars: number; comment?: string | null }[]>([]);
+  const [cards, setCards] = useState<CaregiverCardDto[]>([]);
+  const [cardPhotos, setCardPhotos] = useState<Record<number, string>>({});
   const [score, setScore] = useState("6");
+  const [sys, setSys] = useState("");
+  const [dia, setDia] = useState("");
+  const [pulse, setPulse] = useState("");
+  const [temp, setTemp] = useState("");
+  const [sugar, setSugar] = useState("");
+  const [drug, setDrug] = useState("");
+  const [dose, setDose] = useState("");
+  const [incidentNote, setIncidentNote] = useState("");
+  const [woundNote, setWoundNote] = useState("");
+  const [wounds, setWounds] = useState<{ id: number; note: string; at: string }[]>([]);
+  const [packet, setPacket] = useState<{ diagnosis: string; meds: string; doctorName?: string | null; doctorRegNo?: string | null; redFlagNotes?: string | null; hasDischargeFile?: boolean } | null>(null);
+  const [handover, setHandover] = useState("");
   const [stars, setStars] = useState("5");
   const [error, setError] = useState("");
   const [myCaregiverId, setMyCaregiverId] = useState<number | null>(null);
@@ -60,7 +75,7 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
   const { t } = useT();
 
   async function load() {
-    const [e, l, v, a, m, i, s, inv, p, r] = await Promise.all([
+    const [e, l, v, a, m, i, s, inv, p, r, cardsRes, woundRes, packetRes] = await Promise.all([
       api.get<EpisodeDto>(`/episodes/${episodeId}`),
       api.get<CareLogDto[]>(`/episodes/${episodeId}/logs`),
       api.get<VitalDto[]>(`/episodes/${episodeId}/vitals`),
@@ -70,7 +85,10 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
       api.get<ShiftDto[]>("/shifts", { params: { episodeId } }),
       api.get<InvoiceDto[]>("/invoices", { params: { episodeId } }),
       api.get<{ id: number; kind: string; url: string }[]>(`/episodes/${episodeId}/photos`),
-      api.get<{ stars: number; comment?: string | null }[]>(`/episodes/${episodeId}/ratings`)
+      api.get<{ stars: number; comment?: string | null }[]>(`/episodes/${episodeId}/ratings`),
+      api.get<CaregiverCardDto[]>(`/episodes/${episodeId}/caregivers`),
+      api.get<{ id: number; note: string; at: string }[]>(`/episodes/${episodeId}/wounds`),
+      api.get<{ diagnosis: string; meds: string; doctorName?: string | null; doctorRegNo?: string | null; redFlagNotes?: string | null; hasDischargeFile?: boolean } | null>(`/episodes/${episodeId}/packet`)
     ]);
     setEp(e.data);
     setLogs(l.data);
@@ -82,6 +100,19 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
     setInvoices(inv.data);
     setPhotos(p.data);
     setRatings(r.data);
+    setCards(cardsRes.data);
+    const photos: Record<number, string> = {};
+    await Promise.all(cardsRes.data.filter((c) => c.photoDocumentId).map(async (c) => {
+      try {
+        const blob = await api.get(`/episodes/${episodeId}/caregivers/${c.caregiverId}/photo`, { responseType: "blob" });
+        photos[c.caregiverId] = URL.createObjectURL(blob.data);
+      } catch {
+        /* photo is optional on the card */
+      }
+    }));
+    setCardPhotos(photos);
+    setWounds(woundRes.data);
+    setPacket(packetRes.data);
     if (role === "Caregiver") {
       try {
         const kyc = await api.get<MyKycDto>("/me/kyc");
@@ -112,6 +143,28 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
       </Link>
       <PageHeader title={ep ? `${ep.elderName}` : "Episode"} subtitle={ep ? ep.planTemplate : undefined} />
       <Err error={error} />
+      {cards.length > 0 && (
+        <Card>
+          <p className="mb-3 text-sm font-medium uppercase tracking-wide text-slate-500">Assigned caregiver</p>
+          <ul className="space-y-3">
+            {cards.map((c) => (
+              <li key={c.caregiverId} className="flex gap-3">
+                {cardPhotos[c.caregiverId] ? (
+                  <img src={cardPhotos[c.caregiverId]} alt={c.fullName} className="h-20 w-20 rounded-xl object-cover" />
+                ) : (
+                  <div className="flex h-20 w-20 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-500">No photo</div>
+                )}
+                <div className="text-sm text-slate-700">
+                  <p className="font-medium text-slate-900">{c.fullName}</p>
+                  <p>{caregiverKind[c.kind] ?? ""}{c.agencyName ? ` · ${c.agencyName}` : " · Independent"}</p>
+                  <p>{c.councilName || c.trainingStatus}{c.councilNumber ? ` · ${c.councilNumber}` : ""}</p>
+                  <p>{c.policeMatched ? "Police letter matched" : c.policeOnFile ? "Police letter on file" : "Police letter not on file"}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       <Card>
         <p className="mb-2 font-medium text-slate-800">Today’s comfort (1–10)</p>
         <form
@@ -128,22 +181,24 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
           <button className={btnSecondary} onClick={() => act(() => api.post(`/episodes/${episodeId}/adl`, { activity: "Bathing" }))}>
             ADL bathing
           </button>
-          {role === "Caregiver" && (
-          <button
-            className={btnSecondary}
-            onClick={() =>
-              act(() =>
-                api.post(`/episodes/${episodeId}/mar`, { drug: "Amlodipine", dose: "5mg", scheduledAt: new Date().toISOString(), status: 0, witnessName: "Nurse" })
-              )
-            }
-          >
-            MAR given (nurses only)
-          </button>
-          )}
-          <button className={btnSecondary} onClick={() => act(() => api.post(`/episodes/${episodeId}/incidents`, { kind: 0, note: "Near fall in corridor" }))}>
-            Incident
-          </button>
         </div>
+        {role === "Caregiver" && (
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <input className={fieldClass} placeholder="Systolic" value={sys} onChange={(e) => setSys(e.target.value)} />
+            <input className={fieldClass} placeholder="Diastolic" value={dia} onChange={(e) => setDia(e.target.value)} />
+            <input className={fieldClass} placeholder="Pulse" value={pulse} onChange={(e) => setPulse(e.target.value)} />
+            <input className={fieldClass} placeholder="Temp C" value={temp} onChange={(e) => setTemp(e.target.value)} />
+            <input className={fieldClass} placeholder="Sugar" value={sugar} onChange={(e) => setSugar(e.target.value)} />
+            <button className={btnPrimary} onClick={() => act(() => api.post(`/episodes/${episodeId}/vitals`, { systolic: Number(sys) || null, diastolic: Number(dia) || null, pulse: Number(pulse) || null, tempC: Number(temp) || null, sugar: Number(sugar) || null }))}>Save vitals</button>
+            <input className={fieldClass} placeholder="Medicine from the chart" value={drug} onChange={(e) => setDrug(e.target.value)} />
+            <input className={fieldClass} placeholder="Dose" value={dose} onChange={(e) => setDose(e.target.value)} />
+            <button className={btnSecondary} onClick={() => act(() => api.post(`/episodes/${episodeId}/mar`, { drug, dose, scheduledAt: new Date().toISOString(), status: 0, witnessName: null }))}>Record given</button>
+            <input className={`${fieldClass} sm:col-span-2`} placeholder="Incident note" value={incidentNote} onChange={(e) => setIncidentNote(e.target.value)} />
+            <button className={btnSecondary} onClick={() => act(() => api.post(`/episodes/${episodeId}/incidents`, { kind: 0, note: incidentNote }))}>Save incident</button>
+            <input className={`${fieldClass} sm:col-span-2`} placeholder="Wound note" value={woundNote} onChange={(e) => setWoundNote(e.target.value)} />
+            <button className={btnSecondary} onClick={() => act(() => api.post(`/episodes/${episodeId}/wounds`, { note: woundNote }))}>Save wound note</button>
+          </div>
+        )}
       </Card>
       <Card>
         <p className="mb-3 text-sm font-medium uppercase tracking-wide text-slate-500">Last 14 days</p>
@@ -153,7 +208,7 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
           <ul className="space-y-1 text-sm text-slate-700">
             {logs.map((l) => (
               <li key={l.id}>
-                {l.logDate.slice(0, 10)} · comfort {l.comfortScore} {l.note ?? ""}
+                {l.logDate.slice(0, 10)} · comfort {l.comfortScore} {l.note ?? ""}{l.recordedAt ? ` · ${formatWhen(l.recordedAt)}` : ""}
               </li>
             ))}
           </ul>
@@ -167,7 +222,7 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
           <ul className="space-y-1 text-sm text-slate-700">
             {vitals.map((v) => (
               <li key={v.id}>
-                {v.logDate.slice(0, 10)} · {v.systolic}/{v.diastolic}
+                {v.logDate.slice(0, 10)} · {v.systolic}/{v.diastolic} · pulse {v.pulse ?? "—"} · {v.tempC ?? "—"} C · sugar {v.sugar ?? "—"}{v.recordedAt ? ` · ${formatWhen(v.recordedAt)}` : ""}
               </li>
             ))}
           </ul>
@@ -193,6 +248,7 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
                     <p className="text-xs text-slate-500">
                       {inAt}
                       {outAt}
+                      {s.handoverNote ? ` · handover ${s.handoverNote}` : ""}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -203,9 +259,12 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
                       </button>
                     )}
                     {mine && s.visitStatus === 1 && (
-                      <button className={btnPrimary} onClick={() => act(() => api.post(`/shifts/${s.id}/check-out`, {}))}>
-                        Check out
-                      </button>
+                      <>
+                        <input className={fieldClass} placeholder="Handover note" value={handover} onChange={(e) => setHandover(e.target.value)} />
+                        <button className={btnPrimary} onClick={() => act(() => api.post(`/shifts/${s.id}/check-out`, { note: handover }))}>
+                          Check out
+                        </button>
+                      </>
                     )}
                     {familyOrAgency && (
                       <button className={btnSecondary} onClick={() => act(() => api.post(`/shifts/${s.id}/no-show`))}>
@@ -224,7 +283,7 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
         <ul className="space-y-1 text-sm text-slate-700">
           {mar.map((m) => (
             <li key={m.id}>
-              {m.drug} {m.dose}
+              {m.drug} {m.dose}{m.takenByElder ? " · elder marked taken" : ""}
             </li>
           ))}
           {adl.map((a) => (
@@ -232,6 +291,9 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
           ))}
           {incidents.map((i) => (
             <li key={`i-${i.id}`}>{i.note}</li>
+          ))}
+          {wounds.map((w) => (
+            <li key={`w-${w.id}`}>{w.note}</li>
           ))}
           {mar.length + adl.length + incidents.length === 0 && <li className="text-slate-500">Nothing recorded yet.</li>}
         </ul>
@@ -280,6 +342,28 @@ export function EpisodeDesk({ prefix }: { prefix: string }) {
         <p className="text-sm text-slate-600">
           Rated {ratings[0].stars}★
         </p>
+      )}
+      {packet && (
+        <Card>
+          <p className="mb-2 text-sm font-medium text-slate-800">Hospital packet</p>
+          <p className="text-sm text-slate-600">{packet.diagnosis}</p>
+          <p className="text-sm text-slate-600">{packet.meds}</p>
+          <p className="text-sm text-slate-600">{packet.doctorName} · {packet.doctorRegNo}</p>
+          {packet.redFlagNotes && <p className="text-sm text-slate-600">{packet.redFlagNotes}</p>}
+          {packet.hasDischargeFile && (
+            <button
+              type="button"
+              className="mt-2 text-sm text-brand-700"
+              onClick={async () => {
+                const r = await api.get(`/episodes/${episodeId}/packet/file`, { responseType: "blob" });
+                const url = URL.createObjectURL(r.data);
+                window.open(url, "_blank");
+              }}
+            >
+              Open discharge file
+            </button>
+          )}
+        </Card>
       )}
       <Card>
         <p className="mb-3 text-sm font-medium uppercase tracking-wide text-slate-500">Bills</p>

@@ -32,6 +32,17 @@ export function TermsPage() {
       <p>The platform lists independent caregivers, agencies, and hospitals. We are not a hospital and we do not employ caregivers unless a written contract says so. Families hire the listed provider.</p>
       <p>Nurses and physios must hold a current State Council registration. Attendants and ayahs must not record medicines. KYC photo review is not government verification and is not a police clearance unless that letter is uploaded.</p>
       <p>Cash/UPI is recorded on invoices. We do not collect payments on this app.</p>
+      <p>Cancellation and refunds are on the <Link className="text-brand-700" to="/refund">refund page</Link>.</p>
+    </Shell>
+  );
+}
+
+export function RefundPage() {
+  return (
+    <Shell title="Refund and cancellation">
+      <p>Find care shows the rate, hours, GST, platform fee, and any agency cut before you book. The app records Cash or UPI. It does not take card payments.</p>
+      <p>If you cancel before the shift starts, no care charge is due. After the caregiver checks in, hours already worked are billed.</p>
+      <p>A no-show marked by the family or agency is not billed as a completed shift. Ask the grievance officer if a bill does not match this rule.</p>
     </Shell>
   );
 }

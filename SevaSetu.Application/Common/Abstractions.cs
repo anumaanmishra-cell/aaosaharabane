@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace SevaSetu.Application.Common;
 
@@ -24,6 +25,8 @@ public interface IKycStore
     DbSet<AuditEvent> AuditEvents { get; }
     DbSet<OrgDocument> OrgDocuments { get; }
     DbSet<ReviewerCheck> ReviewerChecks { get; }
+    DbSet<DeskTicket> DeskTickets { get; }
+    DbSet<RefreshToken> RefreshTokens { get; }
     DbSet<DataAccessLog> DataAccessLogs { get; }
     DbSet<IdentityRole> Roles { get; }
     DbSet<IdentityUserRole<string>> UserRoles { get; }
@@ -60,6 +63,10 @@ public interface IVisitStore
     DbSet<AuditEvent> AuditEvents { get; }
     DbSet<PushSubscription> PushSubscriptions { get; }
     DbSet<HospitalElderShare> HospitalElderShares { get; }
+    DbSet<ReviewerCheck> ReviewerChecks { get; }
+    DbSet<WoundNote> WoundNotes { get; }
+    DbSet<FamilyNotice> FamilyNotices { get; }
+    DatabaseFacade Database { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
 
@@ -120,6 +127,10 @@ public interface IAppDbContext
     DbSet<ReviewerCheck> ReviewerChecks { get; }
     DbSet<HospitalElderShare> HospitalElderShares { get; }
     DbSet<DataAccessLog> DataAccessLogs { get; }
+    DbSet<WoundNote> WoundNotes { get; }
+    DbSet<FamilyNotice> FamilyNotices { get; }
+    DbSet<DeskTicket> DeskTickets { get; }
+    DbSet<AdminOtp> AdminOtps { get; }
     DbSet<IdentityRole> Roles { get; }
     DbSet<IdentityUserRole<string>> UserRoles { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
@@ -132,6 +143,18 @@ public interface IPhotoStore
     Task DeleteAsync(string key, CancellationToken ct);
 }
 
+public interface IFileScanner
+{
+    Task ScanAsync(byte[] content, CancellationToken ct);
+}
+
+public interface IOtpNotifier
+{
+    bool IsConfigured { get; }
+    Task SendLoginCodeAsync(ApplicationUser user, string code, CancellationToken ct);
+    Task SendPasswordResetAsync(ApplicationUser user, string resetToken, CancellationToken ct);
+}
+
 public class AppException : Exception
 {
     public int StatusCode { get; }
@@ -142,6 +165,7 @@ public interface ICurrentUser
 {
     string? UserId { get; }
     string? Role { get; }
+    string? Ip { get; }
 }
 
 public static class IndiaTime

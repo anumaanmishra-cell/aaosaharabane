@@ -32,6 +32,41 @@ public class BillingService
         return (cut, subtotal - cut, platform);
     }
 
+    public async Task<BookingQuoteDto> QuoteAsync(int? caregiverId, int? agencyId, CareMode mode, decimal hoursOrDays, CancellationToken ct)
+    {
+        if (hoursOrDays <= 0) throw new AppException("Hours or days must be more than zero.");
+        decimal rate;
+        string name;
+        decimal cutPercent = 0;
+        bool gst;
+        decimal cgst, sgst, igst;
+        if (agencyId is int aid)
+        {
+            var agency = await _db.Agencies.FirstOrDefaultAsync(a => a.Id == aid && a.KycStatus == KycStatus.Passed, ct)
+                ?? throw new AppException("Agency is not available.");
+            name = agency.Name;
+            rate = mode == CareMode.LiveIn ? agency.LiveInDayRate : agency.HourlyRate;
+            cutPercent = agency.StaffCutPercent;
+            gst = agency.GstEnabled; cgst = agency.CgstPercent; sgst = agency.SgstPercent; igst = agency.IgstPercent;
+        }
+        else if (caregiverId is int cid)
+        {
+            var cg = await _db.Caregivers.Include(c => c.User).FirstOrDefaultAsync(c => c.Id == cid && c.KycStatus == KycStatus.Passed, ct)
+                ?? throw new AppException("Caregiver is not available.");
+            name = cg.User.FullName;
+            rate = mode switch { CareMode.LiveIn => cg.LiveInDayRate, CareMode.TwelveHour => cg.TwelveHourRate, _ => cg.HourlyRate };
+            gst = cg.GstEnabled; cgst = cg.CgstPercent; sgst = cg.SgstPercent; igst = cg.IgstPercent;
+        }
+        else throw new AppException("Choose a caregiver or an agency.");
+        if (rate <= 0) throw new AppException("Set a price for this service before booking.");
+        var sub = Math.Round(hoursOrDays * rate, 2);
+        var taxPct = gst ? (igst > 0 ? igst : cgst + sgst) : 0;
+        var tax = Math.Round(sub * taxPct / 100m, 2);
+        var split = SplitBill(sub, cutPercent);
+        return new BookingQuoteDto(name, mode, hoursOrDays, rate, sub, tax, gst, split.PlatformFee, cutPercent, split.OrgCutAmount, sub + tax,
+            "Cancel before the shift starts and no care charge is due. After check-in, the hours already worked are billed. See the refund page.");
+    }
+
     public async Task<InvoiceDto> IssueInvoiceAsync(int episodeId, IssueInvoiceRequest req, CancellationToken ct)
     {
         var episode = await _access.EnsureEpisodeAccessAsync(episodeId, ct);

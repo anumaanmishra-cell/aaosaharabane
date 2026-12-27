@@ -60,13 +60,28 @@ public class RefreshRequestValidator : AbstractValidator<RefreshRequest>
     public RefreshRequestValidator() { }
 }
 
+public class ForgotPasswordRequestValidator : AbstractValidator<ForgotPasswordRequest>
+{
+    public ForgotPasswordRequestValidator() => RuleFor(x => x.Identifier).NotEmpty();
+}
+
+public class ResetPasswordRequestValidator : AbstractValidator<ResetPasswordRequest>
+{
+    public ResetPasswordRequestValidator()
+    {
+        RuleFor(x => x.Identifier).NotEmpty();
+        RuleFor(x => x.Token).NotEmpty();
+        RuleFor(x => x.NewPassword).Must(PasswordRule.IsStrong).WithMessage(PasswordRule.Message);
+    }
+}
+
 public class RegisterFamilyRequestValidator : AbstractValidator<RegisterFamilyRequest>
 {
     public RegisterFamilyRequestValidator()
     {
         RuleFor(x => x.FullName).NotEmpty().MaximumLength(120);
         RuleFor(x => x.Phone).NotEmpty();
-        RuleFor(x => x.Password).MinimumLength(6);
+        RuleFor(x => x.Password).Must(PasswordRule.IsStrong).WithMessage(PasswordRule.Message);
         RuleFor(x => x.Address).NotNull().SetValidator(new AddressInputValidator());
         RuleFor(x => x.AcceptedTerms).Equal(true).WithMessage("Accept the terms to create an account.");
     }
@@ -78,7 +93,7 @@ public class RegisterCaregiverRequestValidator : AbstractValidator<RegisterCareg
     {
         RuleFor(x => x.FullName).NotEmpty().MaximumLength(120);
         RuleFor(x => x.Phone).NotEmpty();
-        RuleFor(x => x.Password).MinimumLength(6);
+        RuleFor(x => x.Password).Must(PasswordRule.IsStrong).WithMessage(PasswordRule.Message);
         RuleFor(x => x.Address).NotNull().SetValidator(new AddressInputValidator());
         RuleFor(x => x.Pan).NotEmpty();
         RuleFor(x => x.AcceptedTerms).Equal(true).WithMessage("Accept the terms to create an account.");
@@ -98,7 +113,7 @@ public class RegisterAgencyRequestValidator : AbstractValidator<RegisterAgencyRe
         RuleFor(x => x.FullName).NotEmpty();
         RuleFor(x => x.AgencyName).NotEmpty();
         RuleFor(x => x.Phone).NotEmpty();
-        RuleFor(x => x.Password).MinimumLength(6);
+        RuleFor(x => x.Password).Must(PasswordRule.IsStrong).WithMessage(PasswordRule.Message);
         RuleFor(x => x.Address).NotNull().SetValidator(new AddressInputValidator());
         RuleFor(x => x.AcceptedTerms).Equal(true).WithMessage("Accept the terms to create an account.");
         RuleFor(x => x).Custom((req, ctx) => ValidatorGuards.Catch(ctx, () =>
@@ -117,7 +132,7 @@ public class RegisterHospitalRequestValidator : AbstractValidator<RegisterHospit
         RuleFor(x => x.FullName).NotEmpty();
         RuleFor(x => x.HospitalName).NotEmpty();
         RuleFor(x => x.Phone).NotEmpty();
-        RuleFor(x => x.Password).MinimumLength(6);
+        RuleFor(x => x.Password).Must(PasswordRule.IsStrong).WithMessage(PasswordRule.Message);
         RuleFor(x => x.Address).NotNull().SetValidator(new AddressInputValidator());
         RuleFor(x => x.AcceptedTerms).Equal(true).WithMessage("Accept the terms to create an account.");
         RuleFor(x => x).Custom((req, ctx) => ValidatorGuards.Catch(ctx, () =>
@@ -135,7 +150,7 @@ public class RegisterElderRequestValidator : AbstractValidator<RegisterElderRequ
     {
         RuleFor(x => x.FullName).NotEmpty();
         RuleFor(x => x.Phone).NotEmpty();
-        RuleFor(x => x.Password).MinimumLength(6);
+        RuleFor(x => x.Password).Must(PasswordRule.IsStrong).WithMessage(PasswordRule.Message);
         RuleFor(x => x.Age).GreaterThanOrEqualTo(18);
         RuleFor(x => x.Address).NotNull().SetValidator(new AddressInputValidator());
         RuleFor(x => x.AcceptedTerms).Equal(true).WithMessage("Accept the terms to create an account.");
@@ -222,7 +237,7 @@ public class CreateCareRequestValidator : AbstractValidator<CreateCareRequest>
 
 public class SaveCareLogRequestValidator : AbstractValidator<SaveCareLogRequest>
 {
-    public SaveCareLogRequestValidator() => RuleFor(x => x.ComfortScore).InclusiveBetween(1, 5);
+    public SaveCareLogRequestValidator() => RuleFor(x => x.ComfortScore).InclusiveBetween(1, 10);
 }
 
 public class SaveVitalRequestValidator : AbstractValidator<SaveVitalRequest>
